@@ -1,6 +1,8 @@
 use super::*;
 use crate::FormatId;
 
+/// A test format with the id `sample`, the extensions `smp` and `sample`, and the media type
+/// `application/json`.
 struct Sample;
 
 impl Format for Sample {
@@ -9,6 +11,7 @@ impl Format for Sample {
     const MEDIA_TYPES: &'static [&'static str] = &["application/json"];
 }
 
+/// A test format with only an id: it declares no extensions and no media types.
 struct Bare;
 
 impl Format for Bare {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::FormatErrorKind;
 
+/// A test format sharing the "shared" extension and media type with Beta.
 struct Alpha;
 
 impl Format for Alpha {
@@ -9,6 +10,7 @@ impl Format for Alpha {
     const MEDIA_TYPES: &'static [&'static str] = &["text/alpha", "text/shared"];
 }
 
+/// A test format sharing the "shared" extension and media type with Alpha.
 struct Beta;
 
 impl Format for Beta {
@@ -83,14 +85,20 @@ fn len_and_id_agree_across_shapes() {
 
 #[test]
 fn encode_and_decode_use_the_format_at_the_index() {
-    assert_eq!(<Pair as EncodeSet<str>>::encode(1, "x").unwrap(), b"beta:x");
     assert_eq!(
-        <(Alpha, Beta) as EncodeSet<str>>::encode(0, "x").unwrap(),
+        <Pair as EncodeSet<str>>::encode(1, "x").expect("index 1 is Beta"),
+        b"beta:x"
+    );
+    assert_eq!(
+        <(Alpha, Beta) as EncodeSet<str>>::encode(0, "x").expect("index 0 is Alpha"),
         b"alpha:x"
     );
-    assert_eq!(<Beta as EncodeSet<str>>::encode(0, "x").unwrap(), b"beta:x");
     assert_eq!(
-        <Pair as DecodeSet<String>>::decode(1, b"y").unwrap(),
+        <Beta as EncodeSet<str>>::encode(0, "x").expect("a single format encodes at index 0"),
+        b"beta:x"
+    );
+    assert_eq!(
+        <Pair as DecodeSet<String>>::decode(1, b"y").expect("index 1 is Beta"),
         "beta<y>"
     );
 }
@@ -98,14 +106,14 @@ fn encode_and_decode_use_the_format_at_the_index() {
 #[test]
 fn an_out_of_range_index_is_unsupported() {
     let errors = [
-        <Pair as EncodeSet<str>>::encode(2, "x").unwrap_err(),
-        <(Alpha, Beta) as EncodeSet<str>>::encode(2, "x").unwrap_err(),
-        <Alpha as EncodeSet<str>>::encode(1, "x").unwrap_err(),
-        <Nil as EncodeSet<str>>::encode(0, "x").unwrap_err(),
-        <Pair as DecodeSet<String>>::decode(2, b"y").unwrap_err(),
-        <(Alpha, Beta) as DecodeSet<String>>::decode(2, b"y").unwrap_err(),
-        <Alpha as DecodeSet<String>>::decode(1, b"y").unwrap_err(),
-        <Nil as DecodeSet<String>>::decode(0, b"y").unwrap_err(),
+        <Pair as EncodeSet<str>>::encode(2, "x").expect_err("index 2 is out of range"),
+        <(Alpha, Beta) as EncodeSet<str>>::encode(2, "x").expect_err("index 2 is out of range"),
+        <Alpha as EncodeSet<str>>::encode(1, "x").expect_err("index 1 is out of range"),
+        <Nil as EncodeSet<str>>::encode(0, "x").expect_err("Nil has no index"),
+        <Pair as DecodeSet<String>>::decode(2, b"y").expect_err("index 2 is out of range"),
+        <(Alpha, Beta) as DecodeSet<String>>::decode(2, b"y").expect_err("index 2 is out of range"),
+        <Alpha as DecodeSet<String>>::decode(1, b"y").expect_err("index 1 is out of range"),
+        <Nil as DecodeSet<String>>::decode(0, b"y").expect_err("Nil has no index"),
     ];
 
     for error in errors {
