@@ -35,12 +35,14 @@ Pull requests stay around 500 to 1000 changed code lines.
 ## Releases
 
 Releases run through [release-flow](https://github.com/retrokiller543/release-flow)
-(`.github/workflows/release.yml`). Each crate is released independently, with its own version,
-its own tag `<package>-v<version>` (for example `upwell-secret-v0.1.0`) and its own release-plz
-config, `.github/release-plz/<crate>.toml`, which releases that crate and no other. A new crate
-starts at `0.0.0`, which release-flow treats as never released; its first release passes `version`
-to *Release*. Adding a crate means adding its release-plz config, its entries in `release.yml`'s
-`crate` choice and `publish` matrix, and its entry in CI's build matrix.
+(`.github/workflows/release.yml`). Each crate is released independently, with its own version and
+its own tag `<package>-v<version>` (for example `upwell-secret-v0.1.0`). To release: run the
+*Release* workflow, pick the package, and merge the release PR. release-flow's `package` input
+derives the crate's manifest, changelog and tag prefix, and the root `release-plz.toml` holds the
+shared settings. A new crate starts at `0.0.0`, which release-flow treats as never released; its
+first release passes `version` to *Release*. Adding a crate means adding it to `release.yml`'s
+`package` choice and `publish` matrix, and to CI's build matrix. Publishing to crates.io waits for
+the `CARGO_REGISTRY_TOKEN` secret, which the owner adds once the API is stable.
 
 - **Generated changelogs.** release-plz writes each crate's `CHANGELOG.md` from Conventional Commits;
   don't edit it. The workflow runs only for pushes to `master` or a `release/**` branch that change

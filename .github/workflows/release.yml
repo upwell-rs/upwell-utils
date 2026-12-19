@@ -1,30 +1,23 @@
-# Releases through retrokiller543/release-flow, one crate per run. A crate's manifest, changelog,
-# release-plz config and tag prefix are crates/<crate>/Cargo.toml, crates/<crate>/CHANGELOG.md,
-# .github/release-plz/<crate>.toml and `<package>-v` (the configs' git_tag_name), where <crate> is
-# the directory under crates/ and <package> is the name in its manifest. A new crate is added to
-# the `crate` choice of `release-pr` and to the matrix of `publish`, with its package name, and gets
-# its own release-plz config.
-# - release-plz acts on the whole workspace whatever --manifest-path it is given, so each crate's
-#   config turns every package off (`[workspace] release = false`) and only that crate back on. A
-#   run for one crate never bumps, tags or publishes a sibling. There is no root release-plz.toml,
-#   so no run can fall back to a config that releases every crate.
-# - Run this workflow by hand on a branch, choosing the crate, to open a release PR into that
-#   branch. `pre` is empty by default, for the stable X.Y.Z; on a release branch (release/<topic>)
-#   `pre: pre` gives X.Y.Z-pre.N. `version` is needed for a crate's first release, since a crate
-#   starts at 0.0.0, which release-flow treats as never released. GitHub replaces an empty input
-#   with its default, so an empty `pre` is only expressible when empty is the default.
-# - Merging the release PR changes the crate's version, and that push publishes it (a pre-release
-#   from the release branch). Squash-merging the release branch into master at its last
-#   pre-release releases the stable version: `publish` writes the changelog of the commits since
-#   that pre-release, sets the stable version, folds the pre-releases' sections in, commits
-#   `chore: release <package>-vX.Y.Z` to master with the GITHUB_TOKEN and publishes it.
-# - `publish` runs once per crate for a push to master or a release branch that changes a crate's
-#   Cargo.toml or CHANGELOG.md, and each run publishes only if that crate's version changed in the
-#   push (0.0.0 is never published). On a release branch it runs only for the squash commit of a
-#   release PR, whose title release-flow sets to `chore: release <tag>`. Its own release commit on
-#   master is pushed with the GITHUB_TOKEN, so it starts no other run (nor CI).
-# - release-plz writes each crate's changelog from its Conventional Commits (`changelog_update =
-#   true`); a stable release folds the pre-releases' sections into its own.
+# Releases through retrokiller543/release-flow (see release-plz.toml), one crate per run through its
+# `package` input: the crate's manifest, changelog and tag prefix (`<package>-v`) follow from it. A
+# new crate is added to the `package` choice of `release-pr` and to the matrix of `publish`.
+# - Run this workflow by hand on a branch, choosing the package, to open a release PR into it. `pre` is empty by default,
+#   for the stable X.Y.Z; on a release branch (release/<topic>) `pre: pre` gives X.Y.Z-pre.N.
+#   GitHub replaces an empty input with its default, so an empty `pre` is only expressible when
+#   empty is the default.
+# - Merging the release PR changes the version, and that push publishes a pre-release from the
+#   release branch. Squash-merging the release branch into master at its last pre-release releases
+#   the stable version: `publish` writes the changelog of the commits since that pre-release, sets
+#   the stable version, folds the pre-releases' sections in, commits `chore: release vX.Y.Z` to
+#   master with the GITHUB_TOKEN and publishes it. A crate's 0.0.0 means never released.
+# - Nothing else publishes or runs a job. The workflow starts only for pushes to master or a
+#   release branch that change a crate's CHANGELOG.md, which only release-plz writes: every release PR, and
+#   every release branch landing on master (its pre-releases' sections), changes it, while a PR
+#   that adds a dependency changes Cargo.toml but not the changelog. On a release branch,
+#   `publish` also runs only for the squash commit of a release PR: release-flow always titles it
+#   `chore: release <version>`. publish still checks that the push changed the version before it
+#   publishes. Its own release commit on master is pushed with the GITHUB_TOKEN, so it starts no
+#   other run (nor CI).
 #
 # Toolchain: stable, not the MSRV. cargo-semver-checks reads the rustdoc JSON of the toolchain it
 # runs on and supports only a window of recent formats; CI still builds and tests the MSRV.
@@ -41,11 +34,11 @@ on:
     paths: ["crates/*/Cargo.toml", "crates/*/CHANGELOG.md"]
   workflow_dispatch:
     inputs:
-      crate:
-        description: "The crate to release: its directory under crates/"
+      package:
+        description: "The package to release"
         required: true
         type: choice
-        options: [secret, live]
+        options: [upwell-secret, upwell-live]
       pre:
         description: "Pre-release label (pre, rc, ...): publishes X.Y.Z-<label>.<n>. Empty for a stable release."
         default: ""
@@ -60,7 +53,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish (${{ matrix.crate }})
+    name: Publish (${{ matrix.package }})
     if: >-
       github.event_name == 'push' && github.repository_owner == 'upwell-rs' &&
       (github.ref_name == github.event.repository.default_branch ||
@@ -69,15 +62,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - crate: secret
-            package: upwell-secret
-          - crate: live
-            package: upwell-live
+        package: [upwell-secret, upwell-live]
     permissions:
       contents: write
     concurrency:
-      group: publish-${{ matrix.crate }}-${{ github.ref }}
+      group: publish-${{ matrix.package }}-${{ github.ref }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
@@ -89,17 +78,14 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cargo-registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          manifest: crates/${{ matrix.crate }}/Cargo.toml
-          changelog: crates/${{ matrix.crate }}/CHANGELOG.md
-          config: .github/release-plz/${{ matrix.crate }}.toml
-          tag-prefix: ${{ matrix.package }}-v
+          package: ${{ matrix.package }}
 
   release-pr:
-    name: Release PR (${{ inputs.crate }})
+    name: Release PR (${{ inputs.package }})
     if: github.event_name == 'workflow_dispatch' && github.repository_owner == 'upwell-rs'
     runs-on: ubuntu-latest
     concurrency:
-      group: release-pr-${{ inputs.crate }}-${{ github.ref }}
+      group: release-pr-${{ inputs.package }}-${{ github.ref }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
@@ -107,17 +93,9 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
-      - name: Name the package
-        id: package
-        run: echo "name=$(sed -n 's/^name = "\(.*\)"$/\1/p' "crates/$CRATE/Cargo.toml" | head -1)" >> "$GITHUB_OUTPUT"
-        env:
-          CRATE: ${{ inputs.crate }}
       - uses: retrokiller543/release-flow/release-pr@v1
         with:
-          manifest: crates/${{ inputs.crate }}/Cargo.toml
-          changelog: crates/${{ inputs.crate }}/CHANGELOG.md
-          config: .github/release-plz/${{ inputs.crate }}.toml
-          tag-prefix: ${{ steps.package.outputs.name }}-v
+          package: ${{ inputs.package }}
           pre: ${{ inputs.pre }}
           version: ${{ inputs.version }}
           github-token: ${{ secrets.RELEASE_PLZ_TOKEN }}
