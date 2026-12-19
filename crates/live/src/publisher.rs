@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::{Arc, Weak};
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, Guard};
 
 use crate::live::{Cell, Live, debug_cell};
 use crate::published::Published;
@@ -43,24 +43,23 @@ impl<T: ?Sized, M> Publisher<T, M> {
     ///
     /// Panics when the cell's generation is `u64::MAX`, since no later generation exists.
     pub fn replace(&self, value: Arc<T>, meta: M) -> u64 {
-        let mut current = self.cell.load();
+        let current = self.cell.load();
         let mut next = Arc::new(Published::new(next_generation(&current), value, meta));
 
         // A failed compare_and_swap drops the candidate it was given (arc-swap 1.9,
         // strategy/hybrid.rs), so `next` is unshared again when the swap fails and `get_mut`
         // below succeeds. concurrent_replaces_each_get_their_own_generation covers this path.
-        loop {
-            let previous = self.cell.compare_and_swap(&current, Arc::clone(&next));
-
-            if Arc::ptr_eq(&previous, &current) {
-                return next.generation;
-            }
-
-            current = previous;
-            Arc::get_mut(&mut next)
+        let stored = self.swap_until_stored(current, &mut next, |current, next| {
+            Arc::get_mut(next)
                 .expect("a record that failed to store is not shared")
-                .generation = next_generation(&current);
-        }
+                .generation = next_generation(current);
+
+            true
+        });
+
+        debug_assert!(stored, "replace always stores");
+
+        next.generation
     }
 
     /// Stores `next` if its generation is newer than the cell's, and returns whether it did.
@@ -69,21 +68,41 @@ impl<T: ?Sized, M> Publisher<T, M> {
     /// never sees an older generation than one it has already seen. A record at generation
     /// `u64::MAX` is the cell's last: every later [`replace`](Self::replace) panics.
     #[must_use = "a publish older than the cell's generation is not stored"]
-    pub fn publish(&self, next: Arc<Published<T, M>>) -> bool {
-        let mut current = self.cell.load();
+    pub fn publish(&self, mut next: Arc<Published<T, M>>) -> bool {
+        let current = self.cell.load();
 
+        if current.generation >= next.generation {
+            return false;
+        }
+
+        self.swap_until_stored(current, &mut next, |current, next| {
+            current.generation < next.generation
+        })
+    }
+
+    /// Swaps `next` in for `current`, retrying against whatever a racing publisher stored.
+    ///
+    /// The caller builds `next` for `current`. After every failed swap, `retarget` sees the record
+    /// the cell now holds and may adjust `next`; it returns false to give up. Returns whether
+    /// `next` was stored.
+    fn swap_until_stored(
+        &self,
+        mut current: Guard<Arc<Published<T, M>>>,
+        next: &mut Arc<Published<T, M>>,
+        mut retarget: impl FnMut(&Published<T, M>, &mut Arc<Published<T, M>>) -> bool,
+    ) -> bool {
         loop {
-            if current.generation >= next.generation {
-                return false;
-            }
-
-            let previous = self.cell.compare_and_swap(&current, Arc::clone(&next));
+            let previous = self.cell.compare_and_swap(&current, Arc::clone(next));
 
             if Arc::ptr_eq(&previous, &current) {
                 return true;
             }
 
             current = previous;
+
+            if !retarget(&current, next) {
+                return false;
+            }
         }
     }
 
