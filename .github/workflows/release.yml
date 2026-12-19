@@ -23,8 +23,8 @@
 #   push (0.0.0 is never published). On a release branch it runs only for the squash commit of a
 #   release PR, whose title release-flow sets to `chore: release <tag>`. Its own release commit on
 #   master is pushed with the GITHUB_TOKEN, so it starts no other run (nor CI).
-# - The changelogs are hand-written per crate in Keep a Changelog form (`changelog_update =
-#   false`); a stable release only folds the pre-releases' sections into its own.
+# - release-plz writes each crate's changelog from its Conventional Commits (`changelog_update =
+#   true`); a stable release folds the pre-releases' sections into its own.
 #
 # Toolchain: stable, not the MSRV. cargo-semver-checks reads the rustdoc JSON of the toolchain it
 # runs on and supports only a window of recent formats; CI still builds and tests the MSRV.

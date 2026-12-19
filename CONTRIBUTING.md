@@ -42,9 +42,9 @@ starts at `0.0.0`, which release-flow treats as never released; its first releas
 to *Release*. Adding a crate means adding its release-plz config, its entries in `release.yml`'s
 `crate` choice and `publish` matrix, and its entry in CI's build matrix.
 
-- **Hand-written changelogs.** Each crate keeps a `CHANGELOG.md` in Keep a Changelog form, starting
-  at `## [Unreleased]`. Add an entry in the PR that changes behaviour. The workflow runs only for
-  pushes to `master` or a `release/**` branch that change a crate's `CHANGELOG.md`.
+- **Generated changelogs.** release-plz writes each crate's `CHANGELOG.md` from Conventional Commits;
+  don't edit it. The workflow runs only for pushes to `master` or a `release/**` branch that change
+  a crate's `Cargo.toml` or `CHANGELOG.md`.
 - **Secrets.** `CARGO_REGISTRY_TOKEN` (crates.io, publish-new and publish-update) and
   `RELEASE_PLZ_TOKEN` (an upwell-rs organization secret: fine-grained, Contents and Pull requests
   read and write, so release PRs trigger CI).
