@@ -165,6 +165,17 @@ fn json_counts_the_column_in_characters() {
     assert_eq!(accented, ascii);
 }
 
+#[cfg(feature = "json")]
+#[test]
+fn json_counts_a_column_ending_inside_a_multi_byte_character() {
+    let template = "[\"{}";
+
+    let ascii = location_with::<crate::Json>(template, "e");
+    let accented = location_with::<crate::Json>(template, "\u{e9}");
+
+    assert_eq!(accented, ascii);
+}
+
 #[cfg(feature = "toml")]
 #[test]
 fn toml_counts_the_column_in_characters() {
