@@ -120,7 +120,7 @@ fn concurrent_publishers_never_move_the_generation_backwards() {
 
             scope.spawn(move || {
                 for generation in (offset..=LAST_GENERATION).step_by(PUBLISHERS as usize) {
-                    publisher.publish(record(generation));
+                    let _stored = publisher.publish(record(generation));
                 }
             });
         }

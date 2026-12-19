@@ -77,6 +77,7 @@ impl<T: ?Sized + fmt::Debug, M> fmt::Debug for Live<T, M> {
 ///
 /// It holds the record it loaded, so the value stays alive and unchanged while the guard does.
 /// It is meant for short reads: holding many guards at once makes loads slower.
+#[must_use = "a LiveGuard reads the value only while it is held"]
 pub struct LiveGuard<T: ?Sized, M = ()> {
     guard: Guard<Arc<Published<T, M>>>,
 }

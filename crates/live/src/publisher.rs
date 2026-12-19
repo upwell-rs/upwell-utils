@@ -23,7 +23,8 @@ impl<T: ?Sized, M> Publisher<T, M> {
         Self::from_published(Published::new(0, value, meta))
     }
 
-    /// A new cell holding `record`, at the record's generation.
+    /// A new cell holding `record`, at the record's generation. A record at generation
+    /// `u64::MAX` is the cell's last: every later [`replace`](Self::replace) panics.
     pub fn from_published(record: Published<T, M>) -> Self {
         Self {
             cell: Arc::new(ArcSwap::from_pointee(record)),
@@ -45,6 +46,9 @@ impl<T: ?Sized, M> Publisher<T, M> {
         let mut current = self.cell.load();
         let mut next = Arc::new(Published::new(next_generation(&current), value, meta));
 
+        // A failed compare_and_swap drops the candidate it was given (arc-swap 1.9,
+        // strategy/hybrid.rs), so `next` is unshared again when the swap fails and `get_mut`
+        // below succeeds. concurrent_replaces_each_get_their_own_generation covers this path.
         loop {
             let previous = self.cell.compare_and_swap(&current, Arc::clone(&next));
 
@@ -62,7 +66,9 @@ impl<T: ?Sized, M> Publisher<T, M> {
     /// Stores `next` if its generation is newer than the cell's, and returns whether it did.
     ///
     /// A publish that arrives late, after a newer one, leaves the cell as it is, so a reader
-    /// never sees an older generation than one it has already seen.
+    /// never sees an older generation than one it has already seen. A record at generation
+    /// `u64::MAX` is the cell's last: every later [`replace`](Self::replace) panics.
+    #[must_use = "a publish older than the cell's generation is not stored"]
     pub fn publish(&self, next: Arc<Published<T, M>>) -> bool {
         let mut current = self.cell.load();
 

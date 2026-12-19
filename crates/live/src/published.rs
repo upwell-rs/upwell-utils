@@ -17,6 +17,10 @@ pub struct Published<T: ?Sized, M = ()> {
 
 impl<T: ?Sized, M> Published<T, M> {
     /// A record of `value` and `meta` at `generation`.
+    ///
+    /// `u64::MAX` is the last generation: a cell at it can still take a
+    /// [`publish`](crate::Publisher::publish) of nothing newer, but
+    /// [`replace`](crate::Publisher::replace) panics.
     pub fn new(generation: u64, value: Arc<T>, meta: M) -> Self {
         Self {
             generation,
