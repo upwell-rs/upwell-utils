@@ -3,13 +3,13 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::syntax_at;
-use crate::{Decode, Encode, Format, FormatError, FormatId};
+use crate::formats::{data_from, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, Location};
 
 /// YAML: `.yaml`, `.yml`, `application/yaml`.
 ///
-/// A decode error that points into the input is a syntax error with a location. One without a
-/// position is a data error.
+/// Input that is not valid YAML is a syntax error with a location. Valid YAML that does not fit
+/// the target type is a data error, located when the error has a position.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Yaml;
 
@@ -23,15 +23,30 @@ impl<T: Serialize + ?Sized> Encode<T> for Yaml {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
         serde_yaml_ng::to_string(value)
             .map(String::into_bytes)
-            .map_err(|e| FormatError::data(Self::ID).with_source(e))
+            .map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for Yaml {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        serde_yaml_ng::from_slice(bytes).map_err(|e| match e.location() {
-            Some(at) => syntax_at(Self::ID, Some((at.line(), at.column())), e),
-            None => FormatError::data(Self::ID).with_source(e),
+        serde_yaml_ng::from_slice(bytes).map_err(|e| {
+            let location = locate(&e);
+
+            match serde_yaml_ng::from_slice::<serde_yaml_ng::Value>(bytes) {
+                Err(_) => syntax_at(Self::ID, location, e),
+                Ok(_) => match location {
+                    Some(location) => data_from(Self::ID, e).with_location(location),
+                    None => data_from(Self::ID, e),
+                },
+            }
         })
     }
+}
+
+/// The location of `error`, when it has one.
+fn locate(error: &serde_yaml_ng::Error) -> Option<Location> {
+    error.location().map(|at| Location {
+        line: at.line(),
+        column: at.column(),
+    })
 }

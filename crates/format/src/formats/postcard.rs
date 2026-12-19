@@ -3,6 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::formats::data_from;
 use crate::{Decode, Encode, Format, FormatError, FormatId};
 
 /// Postcard, a compact binary format: no extension, `application/x-postcard`.
@@ -18,12 +19,12 @@ impl Format for Postcard {
 
 impl<T: Serialize + ?Sized> Encode<T> for Postcard {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
-        postcard::to_allocvec(value).map_err(|e| FormatError::data(Self::ID).with_source(e))
+        postcard::to_allocvec(value).map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for Postcard {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        postcard::from_bytes(bytes).map_err(|e| FormatError::data(Self::ID).with_source(e))
+        postcard::from_bytes(bytes).map_err(|e| data_from(Self::ID, e))
     }
 }

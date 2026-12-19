@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 
-use crate::formats::syntax_at;
-use crate::{Decode, Encode, Format, FormatError, FormatId};
+use crate::formats::{data_from, location_at, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, Location};
 
 /// JSON: `.json`, `application/json`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -19,19 +19,32 @@ impl Format for Json {
 
 impl<T: Serialize + ?Sized> Encode<T> for Json {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
-        serde_json::to_vec(value).map_err(|e| FormatError::data(Self::ID).with_source(e))
+        serde_json::to_vec(value).map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for Json {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
         serde_json::from_slice(bytes).map_err(|e| match e.classify() {
-            Category::Data | Category::Io => FormatError::data(Self::ID).with_source(e),
+            Category::Data | Category::Io => data_from(Self::ID, e),
             Category::Syntax | Category::Eof => {
-                let position = (e.line() > 0).then(|| (e.line(), e.column()));
+                let location = (e.line() > 0).then(|| locate(bytes, e.line(), e.column()));
 
-                syntax_at(Self::ID, position, e)
+                syntax_at(Self::ID, location, e)
             }
         })
     }
+}
+
+/// The character location of `serde_json`'s 1-based `line` and byte `column`.
+///
+/// The column is clamped to 1, which is what `serde_json` leaves out for empty input.
+fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
+    let line_start: usize = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .take(line - 1)
+        .map(<[u8]>::len)
+        .sum();
+
+    location_at(bytes, line_start + column.saturating_sub(1))
 }
