@@ -46,9 +46,6 @@ impl<T: ?Sized, M> Publisher<T, M> {
         let current = self.cell.load();
         let mut next = Arc::new(Published::new(next_generation(&current), value, meta));
 
-        // A failed compare_and_swap drops the candidate it was given (arc-swap 1.9,
-        // strategy/hybrid.rs), so `next` is unshared again when the swap fails and `get_mut`
-        // below succeeds. concurrent_replaces_each_get_their_own_generation covers this path.
         let stored = self.swap_until_stored(current, &mut next, |current, next| {
             Arc::get_mut(next)
                 .expect("a record that failed to store is not shared")
@@ -71,13 +68,11 @@ impl<T: ?Sized, M> Publisher<T, M> {
     pub fn publish(&self, mut next: Arc<Published<T, M>>) -> bool {
         let current = self.cell.load();
 
-        if current.generation >= next.generation {
+        if !is_newer(&next, &current) {
             return false;
         }
 
-        self.swap_until_stored(current, &mut next, |current, next| {
-            current.generation < next.generation
-        })
+        self.swap_until_stored(current, &mut next, |current, next| is_newer(next, current))
     }
 
     /// Swaps `next` in for `current`, retrying against whatever a racing publisher stored.
@@ -85,6 +80,11 @@ impl<T: ?Sized, M> Publisher<T, M> {
     /// The caller builds `next` for `current`. After every failed swap, `retarget` sees the record
     /// the cell now holds and may adjust `next`; it returns false to give up. Returns whether
     /// `next` was stored.
+    ///
+    /// Note: a failed compare_and_swap drops the candidate it was given (arc-swap 1.9,
+    /// strategy/hybrid.rs), so `next` is unshared again when the swap fails and `get_mut`
+    /// in [`replace`](Self::replace) succeeds. concurrent_replaces_each_get_their_own_generation
+    /// covers this path.
     fn swap_until_stored(
         &self,
         mut current: Guard<Arc<Published<T, M>>>,
@@ -168,6 +168,11 @@ impl<T: ?Sized, M> fmt::Debug for WeakPublisher<T, M> {
             .field("alive", &self.is_alive())
             .finish()
     }
+}
+
+/// Whether `next` is at a newer generation than `current`.
+fn is_newer<T: ?Sized, M>(next: &Published<T, M>, current: &Published<T, M>) -> bool {
+    next.generation > current.generation
 }
 
 /// The generation after the one `current` holds.
