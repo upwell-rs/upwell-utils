@@ -45,7 +45,7 @@ on:
         description: "The crate to release: its directory under crates/"
         required: true
         type: choice
-        options: [secret]
+        options: [secret, live]
       pre:
         description: "Pre-release label (pre, rc, ...): publishes X.Y.Z-<label>.<n>. Empty for a stable release."
         default: ""
@@ -72,6 +72,8 @@ jobs:
         include:
           - crate: secret
             package: upwell-secret
+          - crate: live
+            package: upwell-live
     permissions:
       contents: write
     concurrency:

@@ -6,9 +6,10 @@ framework. Each crate does one thing, is released on its own, and can be used ou
 | Crate | What it is |
 |---|---|
 | [`upwell-secret`](crates/secret) | `Secret<T>`: a value that redacts itself in `Debug` and exposes it only on request. |
+| [`upwell-live`](crates/live) | `Live<T, M>`: a lock-free hot-reload cell whose generation never goes backwards. |
 
 The crates are added under `crates/` one at a time; see each crate's README and `CHANGELOG.md`.
-`upwell-live` (a hot-reload cell) and `upwell-format` (the shared format core) are coming.
+`upwell-format` (the shared format core) is coming.
 
 ## Principles
 
