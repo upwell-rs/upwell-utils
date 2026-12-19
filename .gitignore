@@ -1,0 +1,5 @@
+/target
+.tasks/
+.env
+.DS_Store
+.codegraph/

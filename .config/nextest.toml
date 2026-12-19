@@ -1,0 +1,21 @@
+nextest-version = { required = "0.9.140", recommended = "0.9.140" }
+
+[profile.default]
+retries = 0
+flaky-result = "fail"
+fail-fast = false
+failure-output = "immediate-final"
+success-output = "never"
+slow-timeout = { period = "30s", terminate-after = 2, grace-period = "5s", on-timeout = "fail" }
+global-timeout = "5m"
+leak-timeout = { period = "500ms", result = "fail" }
+
+[profile.ci]
+inherits = "default"
+
+[profile.ci.junit]
+path = "junit.xml"
+report-name = "upwell-utils"
+store-success-output = false
+store-failure-output = true
+flaky-fail-status = "failure"

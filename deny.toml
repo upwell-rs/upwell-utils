@@ -1,0 +1,33 @@
+# cargo-deny policy. Run with `just deny` (`cargo deny check`).
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Add a license only when `cargo deny check` needs it for a crate in the tree.
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# No OpenSSL anywhere in the tree: use rustls if TLS is ever needed.
+deny = [
+    { name = "openssl" },
+    { name = "openssl-sys" },
+    { name = "rsa" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = []
