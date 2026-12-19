@@ -35,10 +35,12 @@ Pull requests stay around 500 to 1000 changed code lines.
 ## Releases
 
 Releases run through [release-flow](https://github.com/retrokiller543/release-flow)
-(`.github/workflows/release.yml`, `release-plz.toml`). Each crate is released independently, with
-its own version and its own tag `<package>-v<version>` (for example `upwell-secret-v0.1.0`). A new
-crate starts at `0.0.0`, which release-flow treats as never released; its first release passes
-`version` to *Release*.
+(`.github/workflows/release.yml`). Each crate is released independently, with its own version,
+its own tag `<package>-v<version>` (for example `upwell-secret-v0.1.0`) and its own release-plz
+config, `.github/release-plz/<crate>.toml`, which releases that crate and no other. A new crate
+starts at `0.0.0`, which release-flow treats as never released; its first release passes `version`
+to *Release*. Adding a crate means adding its release-plz config, its entries in `release.yml`'s
+`crate` choice and `publish` matrix, and its entry in CI's build matrix.
 
 - **Hand-written changelogs.** Each crate keeps a `CHANGELOG.md` in Keep a Changelog form, starting
   at `## [Unreleased]`. Add an entry in the PR that changes behaviour. The workflow runs only for

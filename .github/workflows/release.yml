@@ -1,8 +1,13 @@
-# Releases through retrokiller543/release-flow (see release-plz.toml), one crate per run. A crate's
-# manifest, changelog and tag prefix are crates/<crate>/Cargo.toml, crates/<crate>/CHANGELOG.md and
-# `<package>-v` (release-plz.toml's git_tag_name), where <crate> is the directory under crates/ and
-# <package> is the name in its manifest. A new crate is added to the `crate` choice of `release-pr`
-# and to the matrix of `publish`, with its package name.
+# Releases through retrokiller543/release-flow, one crate per run. A crate's manifest, changelog,
+# release-plz config and tag prefix are crates/<crate>/Cargo.toml, crates/<crate>/CHANGELOG.md,
+# .github/release-plz/<crate>.toml and `<package>-v` (the configs' git_tag_name), where <crate> is
+# the directory under crates/ and <package> is the name in its manifest. A new crate is added to
+# the `crate` choice of `release-pr` and to the matrix of `publish`, with its package name, and gets
+# its own release-plz config.
+# - release-plz acts on the whole workspace whatever --manifest-path it is given, so each crate's
+#   config turns every package off (`[workspace] release = false`) and only that crate back on. A
+#   run for one crate never bumps, tags or publishes a sibling. There is no root release-plz.toml,
+#   so no run can fall back to a config that releases every crate.
 # - Run this workflow by hand on a branch, choosing the crate, to open a release PR into that
 #   branch. `pre` is empty by default, for the stable X.Y.Z; on a release branch (release/<topic>)
 #   `pre: pre` gives X.Y.Z-pre.N. `version` is needed for a crate's first release, since a crate
@@ -84,6 +89,7 @@ jobs:
           cargo-registry-token: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           manifest: crates/${{ matrix.crate }}/Cargo.toml
           changelog: crates/${{ matrix.crate }}/CHANGELOG.md
+          config: .github/release-plz/${{ matrix.crate }}.toml
           tag-prefix: ${{ matrix.package }}-v
 
   release-pr:
@@ -108,6 +114,7 @@ jobs:
         with:
           manifest: crates/${{ inputs.crate }}/Cargo.toml
           changelog: crates/${{ inputs.crate }}/CHANGELOG.md
+          config: .github/release-plz/${{ inputs.crate }}.toml
           tag-prefix: ${{ steps.package.outputs.name }}-v
           pre: ${{ inputs.pre }}
           version: ${{ inputs.version }}
