@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [upwell-secret, upwell-live]
+        crate: [upwell-secret, upwell-live, upwell-format]
     steps:
       - uses: actions/checkout@v6
         with:

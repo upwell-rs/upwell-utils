@@ -1,0 +1,18 @@
+[package]
+name = "upwell-format"
+version = "0.0.0"
+description = "A format core: identify a data format by id, extension or media type, and encode and decode through one pair of traits."
+readme = "README.md"
+keywords = ["format", "codec", "serialization", "media-type", "encode"]
+categories = ["encoding", "data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }
