@@ -7,6 +7,10 @@
 //!   essence, ignoring case and parameters.
 //! - [`FormatError`] reports a failure with its format, a [`FormatErrorKind`] and a [`Location`].
 //!   Its `Display` never prints the payload.
+//! - [`FormatSet`] is an ordered list of formats, such as a tuple, [`Cons`] or [`Nil`]; it finds
+//!   the first format that claims a [`Key`], and [`EncodeSet`] and [`DecodeSet`] encode or
+//!   decode with the format found by index.
+//! - [`Enabled`] is the set of the formats whose feature is on, in a fixed order.
 //!
 //! ```
 //! use upwell_format::{Decode, Encode, Format, FormatError, FormatId, Key};
@@ -50,7 +54,31 @@
 //!     "hex: syntax error"
 //! );
 //! ```
+//!
+//! # Features
+//!
+//! The four serde formats sit behind features of the same name; each implies `serde`.
+//!
+//! | Feature    | Format     | Id         | Extensions    | Media type               |
+//! |------------|------------|------------|---------------|--------------------------|
+//! | `json`     | `Json`     | `json`     | `json`        | `application/json`       |
+//! | `toml`     | `Toml`     | `toml`     | `toml`        | `application/toml`       |
+//! | `yaml`     | `Yaml`     | `yaml`     | `yaml`, `yml` | `application/yaml`      |
+//! | `postcard` | `Postcard` | `postcard` | none          | `application/x-postcard` |
+//!
+//! [`Enabled`] holds the formats whose feature is on, in the order `Json`, `Toml`, `Yaml`,
+//! `Postcard`. Its length follows the features of the build:
+//!
+//! ```
+//! use upwell_format::{Enabled, FormatSet, Key};
+//!
+//! #[cfg(feature = "json")]
+//! assert_eq!(<Enabled as FormatSet>::find(Key::Extension("json")), Some(0));
+//! #[cfg(all(feature = "json", feature = "toml"))]
+//! assert_eq!(<Enabled as FormatSet>::find(Key::MediaType("application/toml")), Some(1));
+//! ```
 
+mod enabled;
 mod error;
 mod format;
 mod formats;
@@ -58,6 +86,7 @@ mod id;
 mod key;
 mod set;
 
+pub use enabled::Enabled;
 pub use error::{FormatError, FormatErrorKind, Location};
 pub use format::{Decode, Encode, Format};
 pub use id::FormatId;

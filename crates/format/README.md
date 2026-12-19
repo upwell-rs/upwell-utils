@@ -10,6 +10,31 @@ A format core. A `Format` names a data format by id, file extensions and media t
   `Other`), the `Location` when the parser gives one, and the parser's own error as its source.
   `Display` never prints the payload; the source may quote it.
 - The error has no status code. A protocol maps it to its own.
+- `FormatSet` is an ordered list of formats: a tuple of one to six formats, `Cons<H, Tl>` ending in
+  `Nil`, or a single format. `EncodeSet` and `DecodeSet` encode or decode with the format at an
+  index that `FormatSet::find` returned.
+
+## Features
+
+| Feature    | Format     | Id         | Extensions    | Media type               |
+|------------|------------|------------|---------------|--------------------------|
+| `json`     | `Json`     | `json`     | `json`        | `application/json`       |
+| `toml`     | `Toml`     | `toml`     | `toml`        | `application/toml`       |
+| `yaml`     | `Yaml`     | `yaml`     | `yaml`, `yml` | `application/yaml`      |
+| `postcard` | `Postcard` | `postcard` | none          | `application/x-postcard` |
+
+The four formats are serde formats behind these features, and each feature implies `serde`.
+`serde` alone turns on no format.
+
+`Enabled` is the set of the formats whose feature is on, in the order `Json`, `Toml`, `Yaml`,
+`Postcard`, as a `Cons` list ending in `Nil`. With no format feature on, it is `Nil`.
+
+```rust
+use upwell_format::{Enabled, FormatSet, Key};
+
+#[cfg(feature = "json")]
+assert_eq!(<Enabled as FormatSet>::find(Key::Extension("json")), Some(0));
+```
 
 ## Example
 
