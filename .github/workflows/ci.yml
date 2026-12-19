@@ -38,7 +38,7 @@ jobs:
         with:
           tool: cargo-hack
           fallback: none
-      - run: cargo hack test -p upwell-format --each-feature --locked
+      - run: cargo hack test -p upwell-format --feature-powerset --locked
 
   deny:
     name: cargo-deny
