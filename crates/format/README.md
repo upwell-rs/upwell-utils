@@ -33,9 +33,9 @@ Requires Rust 1.88 (`json5` uses let chains).
 | `xml`      | `Xml`      | `xml`      | `xml`         | `application/xml`, `text/xml` |
 
 The formats are serde formats behind these features, and each format feature implies `serde`.
-`serde` alone turns on no format, and `full` turns on every format but not `float_roundtrip`.
-`Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty form; it needs no feature of
-its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`.
+`serde` alone turns on no format, and `full` turns on every format and `edit`, but not
+`float_roundtrip`. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty form; it
+needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`.
 
 The `float_roundtrip` feature is off by default and adds no format. It turns on the exact-float mode
 of every enabled parser that has one, today only `serde_json`'s `float_roundtrip`, for `Json`.
@@ -273,6 +273,40 @@ assert_eq!(Conf::LIMITS, Toml::LIMITS);
 ```
 
 No dependencies without features; each format feature adds its serde crate.
+
+## Editing
+
+The `edit` feature adds the module `edit`, which writes changes back into a document of a format:
+
+- `Value` is the self-describing tree an edit writes; `to_value` turns any `Serialize` value
+  into one.
+- `Edits` records sets and removes by key path, and `Edits::apply::<F>` replays them onto a
+  document of a format `F` that implements `Edit`, whose `Document` sets and removes nodes and
+  writes the text back.
+- `EditSet` applies `Edits` with the format at an index of a `FormatSet`, like `EncodeSet`.
+- `Rewrite<F>` is the document of a format with no layout-keeping editor: it decodes the text,
+  applies the edits, and writes it again with `Pretty<F>`, losing comments and layout.
+
+Every editor error is a `FormatError` with the key path, a fixed reason and no source, so it never
+quotes the document. A value a format cannot hold, by its `LIMITS`, is refused before it is
+written.
+
+```rust
+# #[cfg(all(feature = "edit", feature = "json"))]
+# fn main() -> Result<(), upwell_format::FormatError> {
+use upwell_format::Json;
+use upwell_format::edit::{Document, Rewrite, to_value};
+
+let mut document = Rewrite::<Json>::open(r#"{"server": {"port": 80}}"#)?;
+
+document.set(&["server", "port"], &to_value(&8080)?)?;
+
+assert_eq!(document.finish()?, "{\n  \"server\": {\n    \"port\": 8080\n  }\n}");
+# Ok(())
+# }
+# #[cfg(not(all(feature = "edit", feature = "json")))]
+# fn main() {}
+```
 
 ## License
 

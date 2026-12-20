@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "edit")]
+pub mod edit;
 mod enabled;
 mod encode_with;
 mod error;

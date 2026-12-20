@@ -58,6 +58,7 @@ jobs:
           - { name: cbor, flags: --no-default-features --features cbor }
           - { name: msgpack, flags: --no-default-features --features msgpack }
           - { name: xml, flags: --no-default-features --features xml }
+          - { name: edit, flags: --no-default-features --features edit }
           - { name: full, flags: --no-default-features --features full }
           - { name: all features, flags: --all-features }
     steps:
