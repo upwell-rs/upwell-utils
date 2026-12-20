@@ -14,7 +14,7 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, Key, Limits, media_ty
 const NO_FORMAT: FormatId = FormatId::new("unknown");
 
 /// The error for an index that names no member of set `S`, naming the set's first format.
-fn out_of_range<S: FormatSet + ?Sized>() -> FormatError {
+pub(crate) fn out_of_range<S: FormatSet + ?Sized>() -> FormatError {
     FormatError::unsupported(S::id(0).unwrap_or(NO_FORMAT))
 }
 
