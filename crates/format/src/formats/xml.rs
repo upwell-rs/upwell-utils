@@ -1,8 +1,13 @@
 //! XML through `quick-xml`.
 
-// Temporary: the Encode and Decode impls that replace this stub use the crate.
-use crate::{Format, FormatId, IntRange, Limits};
-use quick_xml as _;
+#[cfg(test)]
+mod tests;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::formats::support::data_from;
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// XML: `.xml`, `application/xml` and `text/xml`.
 ///
@@ -19,4 +24,18 @@ impl Format for Xml {
         .with_null(false)
         .with_ints(IntRange::I64OrU64)
         .with_root_map(true);
+}
+
+impl<T: Serialize + ?Sized> Encode<T> for Xml {
+    fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        quick_xml::se::to_string(value)
+            .map(String::into_bytes)
+            .map_err(|e| data_from(Self::ID, e))
+    }
+}
+
+impl<T: DeserializeOwned> Decode<T> for Xml {
+    fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        quick_xml::de::from_reader(bytes).map_err(|e| data_from(Self::ID, e))
+    }
 }
