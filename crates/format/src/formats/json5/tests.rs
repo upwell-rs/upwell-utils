@@ -195,3 +195,78 @@ fn json5_rejects_deep_nesting_after_a_swallowed_string_error() {
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
 }
+
+/// `T` read from the field, or its default when that read fails, as `serde_with`'s
+/// `DefaultOnError` does.
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(T::deserialize(deserializer).unwrap_or_default())
+}
+
+/// A record whose first field falls back to its default when the field does not read as `T`.
+#[derive(Deserialize, Debug)]
+#[serde(bound = "T: Deserialize<'de> + Default")]
+#[allow(dead_code, reason = "the fields are only decoded")]
+struct Lenient<T> {
+    #[serde(deserialize_with = "lenient")]
+    s: T,
+    a: serde::de::IgnoredAny,
+}
+
+/// A nested record for a lenient struct field.
+#[derive(Deserialize, Default, Debug)]
+#[allow(dead_code, reason = "the field is only decoded")]
+struct Inner {
+    x: u8,
+}
+
+/// A document whose only field `s` is a string holding `a` with deep nesting, which the
+/// target sees only if its read of `s` moves the parser into the string.
+fn brackets_in_a_string() -> Vec<u8> {
+    let depth = 200_000;
+    format!(
+        "{{s: \", a: {}{}, b: 1 \"}}",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    )
+    .into_bytes()
+}
+
+fn assert_lenient_field_fails<T>()
+where
+    T: Default + for<'de> Deserialize<'de> + std::fmt::Debug,
+{
+    let error = <Json5 as Decode<Lenient<T>>>::decode(&brackets_in_a_string())
+        .expect_err("the string holds no field a");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+    assert!(error.location().is_none());
+}
+
+#[test]
+fn json5_lenient_fields_never_parse_inside_a_string() {
+    assert_lenient_field_fails::<u32>();
+    assert_lenient_field_fails::<bool>();
+    assert_lenient_field_fails::<Vec<u8>>();
+    assert_lenient_field_fails::<Inner>();
+}
+
+#[test]
+fn json5_too_large_an_integer_is_a_data_error() {
+    let error = <Json5 as Decode<u8>>::decode(b"18446744073709551615")
+        .expect_err("the integer does not fit a u8");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+}
+
+#[test]
+fn json5_reads_non_finite_floats() {
+    let floats = <Json5 as Decode<Vec<f64>>>::decode(b"[NaN, Infinity, -Infinity]")
+        .expect("JSON5 has non-finite floats");
+
+    assert!(floats[0].is_nan());
+    assert_eq!(floats[1..], [f64::INFINITY, f64::NEG_INFINITY]);
+}

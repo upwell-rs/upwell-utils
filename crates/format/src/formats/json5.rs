@@ -3,11 +3,12 @@
 mod depth;
 #[cfg(test)]
 mod tests;
+mod tree;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_at, data_from, syntax_at};
+use crate::formats::support::{data_from, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON5: `.json5` and `.json`, `application/json5` and `application/json`.
@@ -18,7 +19,8 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 ///
 /// Text that is not valid JSON5, or is nested deeper than 128 levels, is a syntax error with a
 /// location. Valid JSON5 that does not fit the target type, such as a wrong type or a missing
-/// field, is a data error, located when the error has a position.
+/// field, is a data error without a location: the text is parsed once into a value tree, and
+/// the target type is read from the tree, so its `Deserialize` impl never drives the parser.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Json5;
 
@@ -62,10 +64,10 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
             .with_reason(TOO_DEEP));
         }
 
-        json5::from_str::<serde::de::IgnoredAny>(text)
-            .map_err(|e| syntax_at(Self::ID, locate(bytes, &e), e))?;
+        let tree =
+            tree::Value::parse(text).map_err(|e| syntax_at(Self::ID, locate(bytes, &e), e))?;
 
-        json5::from_str(text).map_err(|e| data_at(Self::ID, locate(bytes, &e), e))
+        T::deserialize(tree).map_err(|e| data_from(Self::ID, e))
     }
 }
 
