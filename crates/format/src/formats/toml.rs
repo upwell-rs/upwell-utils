@@ -1,5 +1,9 @@
 //! TOML through `toml`.
 
+mod reason;
+#[cfg(test)]
+mod tests;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -46,7 +50,7 @@ impl<T: DeserializeOwned> Decode<T> for Toml {
         })?;
 
         toml::from_str(text).map_err(|e| match toml::from_str::<toml::Table>(text) {
-            Err(syntax) => syntax_at(Self::ID, locate(bytes, &syntax), syntax),
+            Err(syntax) => syntax_error(bytes, syntax),
             Ok(_) => data_at(Self::ID, locate(bytes, &e), e),
         })
     }
@@ -57,4 +61,15 @@ fn locate(bytes: &[u8], error: &toml::de::Error) -> Option<Location> {
     error
         .span()
         .map(|span| Location::of_offset(bytes, span.start))
+}
+
+/// `syntax` as a located syntax error, with the fixed reason when its description is a known one.
+fn syntax_error(bytes: &[u8], syntax: toml::de::Error) -> FormatError {
+    let reason = reason::known(syntax.message());
+    let error = syntax_at(Toml::ID, locate(bytes, &syntax), syntax);
+
+    match reason {
+        Some(reason) => error.with_reason(reason),
+        None => error,
+    }
 }
