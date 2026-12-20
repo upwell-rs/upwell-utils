@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.0.0](https://github.com/upwell-rs/upwell-utils/releases/tag/upwell-format-v0.0.0) - 2026-12-20
+## [0.1.0](https://github.com/upwell-rs/upwell-utils/releases/tag/upwell-format-v0.1.0) - 2026-12-20
 
 ### Added
 
