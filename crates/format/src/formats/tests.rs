@@ -1,27 +1,9 @@
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "yaml",
-    feature = "postcard"
-))]
 use serde::{Deserialize, Serialize};
 
 #[cfg(any(feature = "json", feature = "toml", feature = "yaml"))]
 use crate::Location;
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "yaml",
-    feature = "postcard"
-))]
 use crate::{Decode, Encode, FormatError, FormatErrorKind};
 
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "yaml",
-    feature = "postcard"
-))]
 /// A two-field record the format tests encode and decode.
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 struct Point {
@@ -29,12 +11,6 @@ struct Point {
     y: i32,
 }
 
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "yaml",
-    feature = "postcard"
-))]
 fn round_trip<F: Encode<Point> + Decode<Point>>() {
     let point = Point { x: 3, y: -4 };
 
@@ -44,12 +20,6 @@ fn round_trip<F: Encode<Point> + Decode<Point>>() {
     assert_eq!(decoded, point);
 }
 
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "yaml",
-    feature = "postcard"
-))]
 fn decode_error<F: Decode<Point>>(input: &[u8], kind: FormatErrorKind) -> FormatError {
     let error = F::decode(input).expect_err("the input does not decode to a point");
 

@@ -17,7 +17,7 @@ pub trait Format: 'static {
     /// ignoring case and parameters.
     const MEDIA_TYPES: &'static [&'static str] = &[];
 
-    /// What the format's writer can hold. Defaults to [`Limits::ANY`].
+    /// What a document of the format can hold and read back. Defaults to [`Limits::ANY`].
     const LIMITS: Limits = Limits::ANY;
 
     /// Whether the format reads a superset of what the other formats sharing its names read, as

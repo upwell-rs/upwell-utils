@@ -94,3 +94,24 @@ fn a_strict_offer_beats_an_equally_ranked_lenient_one() {
         Some(0)
     );
 }
+
+#[test]
+fn a_comma_inside_a_quoted_parameter_does_not_split_the_item() {
+    let accept = r#"application/json;profile="a,b";q=0, application/yaml;q=0.5"#;
+
+    assert_eq!(pick(Some(accept)), Some(1));
+}
+
+#[test]
+fn a_semicolon_inside_a_quoted_parameter_is_not_a_weight() {
+    let accept = r#"application/json;profile="a;q=0.1;b";q=0, application/yaml;q=0.5"#;
+
+    assert_eq!(pick(Some(accept)), Some(1));
+}
+
+#[test]
+fn an_escaped_quote_does_not_end_a_quoted_parameter() {
+    let accept = r#"application/json;profile="a\",q=1";q=0, application/yaml;q=0.5"#;
+
+    assert_eq!(pick(Some(accept)), Some(1));
+}

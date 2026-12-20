@@ -23,9 +23,39 @@ fn specificity(range: &str, media_type: &str) -> Option<u8> {
     range_subtype.eq_ignore_ascii_case(subtype).then_some(2)
 }
 
+/// Splits `text` on `delimiter` outside double-quoted strings, where `\` escapes the next byte.
+/// An unterminated quote runs to the end.
+fn split_unquoted(text: &str, delimiter: u8) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+
+    std::iter::from_fn(move || {
+        let current = rest?;
+        let mut quoted = false;
+        let mut escaped = false;
+
+        for (index, byte) in current.bytes().enumerate() {
+            if escaped {
+                escaped = false;
+            } else if quoted && byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = !quoted;
+            } else if byte == delimiter && !quoted {
+                rest = Some(&current[index + 1..]);
+
+                return Some(&current[..index]);
+            }
+        }
+
+        rest = None;
+
+        Some(current)
+    })
+}
+
 /// Parses a `q` weight into thousandths. A missing or malformed weight means 1.0.
 fn weight(params: &str) -> u16 {
-    for param in params.split(';') {
+    for param in split_unquoted(params, b';') {
         let Some((name, value)) = param.split_once('=') else {
             continue;
         };
@@ -48,8 +78,10 @@ fn weight(params: &str) -> u16 {
 fn rank(accept: &str, media_type: &str) -> Option<u16> {
     let mut best: Option<(u8, u16)> = None;
 
-    for item in accept.split(',') {
-        let (range, params) = item.split_once(';').unwrap_or((item, ""));
+    for item in split_unquoted(accept, b',') {
+        let mut parts = split_unquoted(item, b';');
+        let range = parts.next().unwrap_or_default();
+        let params = item.get(range.len() + 1..).unwrap_or_default();
         let Some(specific) = specificity(range.trim(), media_type) else {
             continue;
         };

@@ -1,6 +1,7 @@
-//! What a format's writer can hold.
+//! What a document of a format can hold and read back.
 
-/// The range of integers a format's writer can hold.
+/// The range of integers a document of a format can hold and read back. A serializer may write
+/// more, such as a 128-bit integer, that other readers of the format would lose.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum IntRange {
@@ -12,13 +13,15 @@ pub enum IntRange {
     I128,
 }
 
-/// What a format's writer can hold, so a caller can check a value before writing it.
+/// What a document of a format can hold and read back, so a caller can check a value before
+/// writing it. A serializer may write more, such as a 128-bit integer, that other readers of the
+/// format would lose.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct Limits {
     /// Whether the format can write a null.
     pub null: bool,
-    /// The integers the format can write.
+    /// The integers a document of the format holds and reads back.
     pub ints: IntRange,
     /// Whether the format can write infinity and NaN.
     pub non_finite: bool,

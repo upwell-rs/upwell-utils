@@ -70,5 +70,13 @@ mod support {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        feature = "json",
+        feature = "toml",
+        feature = "yaml",
+        feature = "postcard"
+    )
+))]
 mod tests;
