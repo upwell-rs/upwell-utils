@@ -163,3 +163,35 @@ fn json5_counts_brackets_after_a_comment_with_other_multibyte_text() {
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.to_string().contains("nesting deeper than 128 levels"));
 }
+
+/// A string that falls back to empty when its own deserialization fails, as a lenient wrapper
+/// type does.
+#[derive(Debug)]
+struct Forgiving;
+
+impl<'de> Deserialize<'de> for Forgiving {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let _ = String::deserialize(deserializer);
+
+        Ok(Self)
+    }
+}
+
+/// A record whose first field swallows the errors of its own string.
+#[derive(Deserialize, Debug)]
+#[allow(dead_code, reason = "the fields are only decoded")]
+struct Swallowing {
+    s: Forgiving,
+    a: serde::de::IgnoredAny,
+}
+
+#[test]
+fn json5_rejects_deep_nesting_after_a_swallowed_string_error() {
+    let deep = "[".repeat(200_000);
+    let input = format!("{{s: \"x\n, a: {deep}]]], t: \"}}");
+
+    let error = <Json5 as Decode<Swallowing>>::decode(input.as_bytes())
+        .expect_err("the string is not terminated");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+}

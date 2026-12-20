@@ -16,7 +16,7 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 /// JSON names too. It is chosen to read `.json` and `application/json` input. It is never chosen
 /// to write them while a strict JSON format is in the set.
 ///
-/// Input that is not valid JSON5, or is nested deeper than 128 levels, is a syntax error with a
+/// Text that is not valid JSON5, or is nested deeper than 128 levels, is a syntax error with a
 /// location. Valid JSON5 that does not fit the target type, such as a wrong type or a missing
 /// field, is a data error, located when the error has a position.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -62,14 +62,10 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
             .with_reason(TOO_DEEP));
         }
 
-        json5::from_str(text).map_err(|e| {
-            let location = locate(bytes, &e);
+        json5::from_str::<serde::de::IgnoredAny>(text)
+            .map_err(|e| syntax_at(Self::ID, locate(bytes, &e), e))?;
 
-            match json5::from_str::<serde::de::IgnoredAny>(text) {
-                Err(_) => syntax_at(Self::ID, location, e),
-                Ok(_) => data_at(Self::ID, location, e),
-            }
-        })
+        json5::from_str(text).map_err(|e| data_at(Self::ID, locate(bytes, &e), e))
     }
 }
 
