@@ -85,3 +85,15 @@ fn cbor_rejects_trailing_input() {
         Some(Location::of_offset(&bytes, encoded.len()))
     );
 }
+
+#[test]
+fn cbor_deep_nesting_is_syntax() {
+    let mut bytes = vec![0x81; 300];
+    bytes.push(0x01);
+
+    let error = <Cbor as Decode<serde_json::Value>>::decode(&bytes)
+        .expect_err("300 levels is past ciborium's limit");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert_eq!(error.reason(), Some("nesting is too deep"));
+}

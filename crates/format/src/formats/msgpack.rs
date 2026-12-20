@@ -8,7 +8,7 @@ use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, reject_trailing, syntax_at, too_deep_at};
+use crate::formats::support::{data_from, reject_trailing, syntax_at, too_deep, too_deep_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// MessagePack, a compact binary format: `.msgpack` and the `application/msgpack`,
@@ -50,7 +50,7 @@ impl<T: DeserializeOwned> Decode<T> for MessagePack {
 
         let mut rest = bytes;
         let mut decoder = rmp_serde::Deserializer::new(&mut rest);
-        decoder.set_max_depth(depth::MAX_DEPTH + 1);
+        decoder.set_max_depth(depth::DECODER_DEPTH);
 
         let value = T::deserialize(&mut decoder).map_err(classify)?;
 
@@ -63,6 +63,10 @@ impl<T: DeserializeOwned> Decode<T> for MessagePack {
 /// The error for a failed decode: input that is not MessagePack is a syntax error, anything
 /// else, serde's own errors included, a data error.
 fn classify(error: DecodeError) -> FormatError {
+    if matches!(error, DecodeError::DepthLimitExceeded) {
+        return too_deep(MessagePack::ID, None);
+    }
+
     let syntax = match &error {
         DecodeError::InvalidMarkerRead(_)
         | DecodeError::InvalidDataRead(_)

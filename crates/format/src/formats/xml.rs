@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 
 use quick_xml::DeError;
 
-use crate::formats::support::{data_from, syntax_at};
+use crate::formats::support::{data_from, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// XML: `.xml`, `application/xml` and `text/xml`.
@@ -21,8 +21,9 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 /// not round-trip: text content comes back wrapped in `$text` entries, and every scalar comes
 /// back as text.
 ///
-/// Input that is not well-formed XML or ends early is a syntax error, without a location.
-/// Well-formed XML that does not fit the target type is a data error.
+/// Input that is not well-formed XML, ends early or nests too deep is a syntax error, without
+/// a location. Well-formed XML that does not fit the target type is a data error. Content after
+/// the root element is ignored, so `<root>…</root><x/>` reads as the root alone.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Xml;
 
@@ -61,6 +62,7 @@ impl<T: DeserializeOwned> Decode<T> for Xml {
 fn classify(error: DeError) -> FormatError {
     match error {
         DeError::InvalidXml(_) | DeError::UnexpectedEof => syntax_at(Xml::ID, None, error),
+        DeError::TooDeeplyNested(_) => too_deep(Xml::ID, None),
         _ => data_from(Xml::ID, error),
     }
 }

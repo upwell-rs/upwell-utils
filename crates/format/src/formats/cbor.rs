@@ -8,14 +8,17 @@ use serde::de::DeserializeOwned;
 
 use ciborium::de::Error as DecodeError;
 
-use crate::formats::support::{data_at, data_from, reject_trailing, syntax_at};
+use crate::formats::support::{data_at, data_from, reject_trailing, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// CBOR, a compact binary format: `.cbor`, `application/cbor`.
 ///
 /// Input that is not valid CBOR, ends early or goes on after the value is a syntax error at the
-/// byte where it fails. Valid CBOR that does not fit the target type is a data error, located
-/// at the item that failed when `ciborium` says which.
+/// byte where it fails, and input nested too deep is a syntax error without a location. Valid
+/// CBOR that does not fit the target type is a data error, located at the item that failed when
+/// `ciborium` says which. Two kinds of invalid CBOR are data errors too, because `ciborium`
+/// reports them as such: a break code where no indefinite-length item is open, and a two-byte
+/// simple value below 32.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Cbor;
 
@@ -64,6 +67,7 @@ fn classify(bytes: &[u8], error: DecodeError<std::io::Error>) -> FormatError {
         DecodeError::Semantic(Some(offset), _) => {
             data_at(Cbor::ID, Some(Location::of_offset(bytes, offset)), error)
         }
+        DecodeError::RecursionLimitExceeded => too_deep(Cbor::ID, None),
         _ => data_from(Cbor::ID, error),
     }
 }

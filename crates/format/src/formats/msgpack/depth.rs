@@ -8,6 +8,13 @@ mod tests;
 /// The deepest nesting of arrays and maps the guard lets through, as `ron` and `serde_json` do.
 pub(super) const MAX_DEPTH: usize = 128;
 
+/// The depth limit handed to `rmp-serde`, so that the scan is the only limit that applies.
+///
+/// `rmp-serde` fails when its counter reaches zero, so it allows one level less than it is
+/// given, and it counts an extension value as one more level than the scan does. Two above
+/// [`MAX_DEPTH`] lets every input the scan passes through.
+pub(super) const DECODER_DEPTH: usize = MAX_DEPTH + 2;
+
 /// The byte offset of the first array or map that opens past [`MAX_DEPTH`] levels, if any.
 ///
 /// The scan is iterative and walks the first value in `bytes`. It keeps one count of remaining

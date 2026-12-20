@@ -123,12 +123,13 @@ mod support {
         }
     }
 
-    /// The reason of the error for input nested past the depth limit.
-    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
-    const TOO_DEEP: &str = "nesting deeper than 128 levels";
+    /// The reason of the error for input nested past a depth limit. It names no number, since
+    /// the limit differs between parsers.
+    #[allow(dead_code, reason = "only the formats with a depth limit use it")]
+    const TOO_DEEP: &str = "nesting is too deep";
 
-    /// The source of the error for input nested past the depth limit.
-    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
+    /// The source of the error for input nested past a depth limit.
+    #[allow(dead_code, reason = "only the formats with a depth limit use it")]
     #[derive(Debug)]
     struct NestingTooDeep;
 
@@ -140,16 +141,17 @@ mod support {
 
     impl std::error::Error for NestingTooDeep {}
 
-    /// A syntax error in `format` for input nested past the depth limit, at `location`.
-    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
-    pub(super) fn too_deep(format: FormatId, location: Location) -> FormatError {
-        syntax_at(format, Some(location), NestingTooDeep).with_reason(TOO_DEEP)
+    /// A syntax error in `format` for input nested past a depth limit, located when the parser
+    /// gives a position.
+    #[allow(dead_code, reason = "only the formats with a depth limit use it")]
+    pub(super) fn too_deep(format: FormatId, location: Option<Location>) -> FormatError {
+        syntax_at(format, location, NestingTooDeep).with_reason(TOO_DEEP)
     }
 
-    /// A syntax error in `format` for input nested past the depth limit at byte `offset`.
+    /// A syntax error in `format` for input nested past a depth limit at byte `offset`.
     #[allow(dead_code, reason = "only the formats with a depth guard use it")]
     pub(super) fn too_deep_at(format: FormatId, bytes: &[u8], offset: usize) -> FormatError {
-        too_deep(format, Location::of_offset(bytes, offset))
+        too_deep(format, Some(Location::of_offset(bytes, offset)))
     }
 
     /// The reason of the error for input that goes on after the value.

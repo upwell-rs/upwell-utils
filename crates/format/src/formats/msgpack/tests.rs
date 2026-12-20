@@ -142,3 +142,14 @@ fn msgpack_rejects_trailing_input() {
         Some(Location::of_offset(&bytes, encoded.len()))
     );
 }
+
+#[test]
+fn msgpack_reads_an_extension_at_the_depth_limit() {
+    let mut bytes = vec![0x91; 128];
+    bytes.extend_from_slice(&[0xd4, 0x01, 0x00]);
+
+    let decoded =
+        on_small_stack(move || <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes));
+
+    assert!(decoded.is_ok());
+}

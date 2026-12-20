@@ -53,7 +53,7 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
         if let Some(offset) = depth::too_deep(bytes) {
             return Err(too_deep(
                 Self::ID,
-                json5_location(&bytes[..offset.min(bytes.len())]),
+                Some(json5_location(&bytes[..offset.min(bytes.len())])),
             ));
         }
 
