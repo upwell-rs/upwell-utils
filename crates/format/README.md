@@ -22,20 +22,34 @@ A format core. A `Format` names a data format by id, file extensions and media t
 | `toml`     | `Toml`     | `toml`     | `toml`        | `application/toml`       |
 | `yaml`     | `Yaml`     | `yaml`     | `yaml`, `yml` | `application/yaml`       |
 | `postcard` | `Postcard` | `postcard` | none          | `application/x-postcard` |
+| `json5`    | `Json5`    | `json5`    | `json5`, `json` | `application/json5`, `application/json` |
+| `ron`      | `Ron`      | `ron`      | `ron`         | none                     |
+| `sonic-rs` | `SonicJson` | `sonic-json` | `json`      | `application/json`       |
 
-The four formats are serde formats behind these features, and each feature implies `serde`.
-`serde` alone turns on no format.
+The formats are serde formats behind these features, and each feature implies `serde`. `serde`
+alone turns on no format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
+form; it needs no feature of its own.
 
-`Enabled` is the set of the formats whose feature is on, in the order `Json`, `Toml`, `Yaml`,
-`Postcard`, as a `Cons` list ending in `Nil`. With no format feature on, it is `Nil`.
+`Json5` reads everything JSON does, so it is lenient and also claims `json` and
+`application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so
+comments, trailing commas and unquoted keys are accepted. A `.json` file is still written by
+`SonicJson` or `Json`, never by `Json5`, so JSON5-only syntax is not written where JSON is
+expected.
+
+`Enabled` is the set of the formats whose feature is on, in the order `SonicJson`, `Json`,
+`Json5`, `Toml`, `Yaml`, `Ron`, `Postcard`, as a `Cons` list ending in `Nil`. With no format
+feature on, it is `Nil`. `SonicJson` comes before `Json`, so turning on `sonic-rs` takes over plain
+JSON in both directions.
 
 ```rust
 use upwell_format::{Enabled, FormatSet, Key};
 
-#[cfg(feature = "json")]
-assert_eq!(<Enabled as FormatSet>::find_reader(Key::Extension("json")), Some(0));
-#[cfg(all(feature = "json", feature = "toml"))]
-assert_eq!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")), Some(1));
+#[cfg(feature = "yaml")]
+assert!(<Enabled as FormatSet>::find_reader(Key::Extension("yml")).is_some());
+#[cfg(feature = "toml")]
+assert!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")).is_some());
+#[cfg(not(feature = "postcard"))]
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::Id("postcard")), None);
 ```
 
 ## Example
@@ -114,7 +128,7 @@ build one from `Limits::ANY` with the `with_*` builders, such as `Limits::ANY.wi
 ## Lenient formats
 
 `Format::LENIENT` marks a format that reads a superset of what other formats sharing its names read,
-as JSON5 does over JSON (JSON5 lands in a later release). `FormatSet::find_reader` prefers the
+as JSON5 does over JSON. `FormatSet::find_reader` prefers the
 first lenient format claiming a key, so a file is read leniently; `FormatSet::find_writer` prefers
 the first strict one, so output is written strictly. Without a lenient format both pick the first
 claimant.

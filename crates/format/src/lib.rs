@@ -23,8 +23,15 @@ pub use set::{Cons, DecodeSet, EncodeSet, FormatSet, Nil};
 
 #[cfg(feature = "json")]
 pub use formats::Json;
+#[cfg(feature = "json5")]
+pub use formats::Json5;
 #[cfg(feature = "postcard")]
 pub use formats::Postcard;
+pub use formats::Pretty;
+#[cfg(feature = "ron")]
+pub use formats::Ron;
+#[cfg(feature = "sonic-rs")]
+pub use formats::SonicJson;
 #[cfg(feature = "toml")]
 pub use formats::Toml;
 #[cfg(feature = "yaml")]

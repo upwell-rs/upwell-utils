@@ -2,7 +2,8 @@
     feature = "json",
     feature = "toml",
     feature = "yaml",
-    feature = "postcard"
+    feature = "postcard",
+    not(any(feature = "json5", feature = "ron", feature = "sonic-rs"))
 ))]
 #[test]
 fn enabled_holds_every_format_when_all_are_on() {
@@ -19,7 +20,10 @@ fn enabled_holds_every_format_when_all_are_on() {
     feature = "json",
     feature = "toml",
     feature = "yaml",
-    feature = "postcard"
+    feature = "postcard",
+    feature = "json5",
+    feature = "ron",
+    feature = "sonic-rs"
 )))]
 #[test]
 fn enabled_is_empty_when_no_format_is_on() {
@@ -34,7 +38,14 @@ fn enabled_is_empty_when_no_format_is_on() {
 
 #[cfg(all(
     feature = "yaml",
-    not(any(feature = "json", feature = "toml", feature = "postcard"))
+    not(any(
+        feature = "json",
+        feature = "toml",
+        feature = "postcard",
+        feature = "json5",
+        feature = "ron",
+        feature = "sonic-rs"
+    ))
 ))]
 #[test]
 fn enabled_holds_only_yaml_when_it_is_the_only_feature() {
@@ -49,7 +60,14 @@ fn enabled_holds_only_yaml_when_it_is_the_only_feature() {
 
 #[cfg(all(
     feature = "postcard",
-    not(any(feature = "json", feature = "toml", feature = "yaml"))
+    not(any(
+        feature = "json",
+        feature = "toml",
+        feature = "yaml",
+        feature = "json5",
+        feature = "ron",
+        feature = "sonic-rs"
+    ))
 ))]
 #[test]
 fn enabled_holds_only_postcard_when_it_is_the_only_feature() {
@@ -65,7 +83,13 @@ fn enabled_holds_only_postcard_when_it_is_the_only_feature() {
 #[cfg(all(
     feature = "json",
     feature = "yaml",
-    not(any(feature = "toml", feature = "postcard"))
+    not(any(
+        feature = "toml",
+        feature = "postcard",
+        feature = "json5",
+        feature = "ron",
+        feature = "sonic-rs"
+    ))
 ))]
 #[test]
 fn enabled_skips_the_formats_that_are_off() {
@@ -80,4 +104,76 @@ fn enabled_skips_the_formats_that_are_off() {
     assert_eq!(json, Some(0));
     assert_eq!(yaml, Some(1));
     assert_eq!(toml, None);
+}
+
+#[cfg(feature = "json5")]
+#[test]
+fn json5_reads_the_json_names_when_it_is_on() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let by_extension = <Enabled as FormatSet>::find_reader(Key::Extension("json"));
+    let by_media_type = <Enabled as FormatSet>::find_reader(Key::MediaType("application/json"));
+    let by_id = <Enabled as FormatSet>::find_reader(Key::Id("json5"));
+
+    assert!(by_id.is_some());
+    assert_eq!(by_extension, by_id);
+    assert_eq!(by_media_type, by_id);
+}
+
+#[cfg(feature = "sonic-rs")]
+#[test]
+fn sonic_json_writes_json_when_it_is_on() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found = <Enabled as FormatSet>::find_writer(Key::Extension("json"));
+    let sonic = <Enabled as FormatSet>::find_writer(Key::Id("sonic-json"));
+
+    assert_eq!(found, sonic);
+    assert_eq!(found, Some(0));
+}
+
+#[cfg(all(feature = "json", not(feature = "sonic-rs")))]
+#[test]
+fn json_writes_json_without_sonic_json() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found = <Enabled as FormatSet>::find_writer(Key::Extension("json"));
+    let json = <Enabled as FormatSet>::find_writer(Key::Id("json"));
+
+    assert_eq!(found, json);
+    assert_eq!(found, Some(0));
+}
+
+#[cfg(all(feature = "json5", not(any(feature = "json", feature = "sonic-rs"))))]
+#[test]
+fn json5_writes_json_when_no_strict_json_format_is_on() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found = <Enabled as FormatSet>::find_writer(Key::Extension("json"));
+
+    assert_eq!(found, Some(0));
+}
+
+#[cfg(feature = "json5")]
+#[test]
+fn json5_alone_claims_the_json5_extension() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let reader = <Enabled as FormatSet>::find_reader(Key::Extension("json5"));
+    let writer = <Enabled as FormatSet>::find_writer(Key::Extension("json5"));
+    let json5 = <Enabled as FormatSet>::find_reader(Key::Id("json5"));
+
+    assert_eq!(reader, json5);
+    assert_eq!(writer, json5);
+}
+
+#[cfg(feature = "ron")]
+#[test]
+fn ron_is_found_by_its_extension() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found = <Enabled as FormatSet>::find_reader(Key::Extension("ron"));
+
+    assert_eq!(found, <Enabled as FormatSet>::find_reader(Key::Id("ron")));
+    assert!(found.is_some());
 }

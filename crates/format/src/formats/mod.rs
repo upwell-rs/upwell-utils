@@ -2,8 +2,15 @@
 
 #[cfg(feature = "json")]
 mod json;
+#[cfg(feature = "json5")]
+mod json5;
 #[cfg(feature = "postcard")]
 mod postcard;
+mod pretty;
+#[cfg(feature = "ron")]
+mod ron;
+#[cfg(feature = "sonic-rs")]
+mod sonic;
 #[cfg(feature = "toml")]
 mod toml;
 #[cfg(feature = "yaml")]
@@ -11,8 +18,15 @@ mod yaml;
 
 #[cfg(feature = "json")]
 pub use json::Json;
+#[cfg(feature = "json5")]
+pub use json5::Json5;
 #[cfg(feature = "postcard")]
 pub use postcard::Postcard;
+pub use pretty::Pretty;
+#[cfg(feature = "ron")]
+pub use ron::Ron;
+#[cfg(feature = "sonic-rs")]
+pub use sonic::SonicJson;
 #[cfg(feature = "toml")]
 pub use toml::Toml;
 #[cfg(feature = "yaml")]
@@ -23,7 +37,10 @@ pub use yaml::Yaml;
     feature = "json",
     feature = "toml",
     feature = "yaml",
-    feature = "postcard"
+    feature = "postcard",
+    feature = "json5",
+    feature = "ron",
+    feature = "sonic-rs"
 ))]
 mod support {
     use crate::{FormatError, FormatId, Location};
@@ -47,6 +64,10 @@ mod support {
     }
 
     /// A data error in `format` that keeps `source`.
+    #[allow(
+        dead_code,
+        reason = "only the formats that decode or encode with it use it"
+    )]
     pub(super) fn data_from(
         format: FormatId,
         source: impl std::error::Error + Send + Sync + 'static,

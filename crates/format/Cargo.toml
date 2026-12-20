@@ -21,12 +21,18 @@ json = ["serde", "dep:serde_json"]
 toml = ["serde", "dep:toml"]
 yaml = ["serde", "dep:serde_yaml_ng"]
 postcard = ["serde", "dep:postcard"]
+json5 = ["serde", "dep:json5"]
+ron = ["serde", "dep:ron"]
+sonic-rs = ["serde", "dep:sonic-rs"]
 
 [dependencies]
+json5 = { workspace = true, optional = true }
 postcard = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
+sonic-rs = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 
 [dev-dependencies]

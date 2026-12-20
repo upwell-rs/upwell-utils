@@ -34,11 +34,32 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
-      - uses: taiki-e/install-action@v2
+
+  format-features:
+    name: upwell-format (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: no features, flags: --no-default-features }
+          - { name: serde, flags: --no-default-features --features serde }
+          - { name: json, flags: --no-default-features --features json }
+          - { name: toml, flags: --no-default-features --features toml }
+          - { name: yaml, flags: --no-default-features --features yaml }
+          - { name: postcard, flags: --no-default-features --features postcard }
+          - { name: json5, flags: --no-default-features --features json5 }
+          - { name: ron, flags: --no-default-features --features ron }
+          - { name: sonic-rs, flags: --no-default-features --features sonic-rs }
+          - { name: all features, flags: --all-features }
+    steps:
+      - uses: actions/checkout@v6
         with:
-          tool: cargo-hack
-          fallback: none
-      - run: cargo hack test -p upwell-format --feature-powerset --locked
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p upwell-format ${{ matrix.flags }} --locked
 
   deny:
     name: cargo-deny

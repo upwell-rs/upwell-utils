@@ -36,6 +36,14 @@ test-config:
     cargo nextest show-config version --profile ci
     cargo nextest show-config test-groups --workspace --all-features --locked --profile ci
 
+# upwell-format with no features, each feature alone, and all of them (the CI matrix).
+format-features:
+    cargo test -p upwell-format --no-default-features --locked
+    for feature in serde json toml yaml postcard json5 ron sonic-rs; do \
+        cargo test -p upwell-format --no-default-features --features "$feature" --locked || exit 1; \
+    done
+    cargo test -p upwell-format --all-features --locked
+
 msrv:
     cargo +1.85.0 check --workspace --all-targets --all-features --locked
 
