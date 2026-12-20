@@ -27,8 +27,12 @@ fn cbor_garbage_is_an_error_with_its_id() {
     assert_eq!(error.format(), Cbor::ID);
 }
 
+/// The 7 bytes `a2 61 78 0a 61 79 23` of `Point { x: 10, y: -4 }`, which hold a line feed and
+/// bytes a text count would take for UTF-8 continuation bytes.
 fn encoded_point() -> Vec<u8> {
-    <Cbor as Encode<Point>>::encode(&Point { x: 3, y: -4 }).expect("a point encodes")
+    let bytes = <Cbor as Encode<Point>>::encode(&Point { x: 10, y: -4 }).expect("a point encodes");
+    assert_eq!(bytes, [0xa2, 0x61, b'x', 0x0a, 0x61, b'y', 0x23]);
+    bytes
 }
 
 #[test]
@@ -55,10 +59,7 @@ fn cbor_truncated_input_is_syntax_with_location() {
 
     let error = <Cbor as Decode<Point>>::decode(truncated).expect_err("the point is cut short");
 
-    assert_eq!(
-        error.location(),
-        Some(Location::of_offset(truncated, truncated.len()))
-    );
+    assert_eq!(error.location(), Location::new(1, 7));
 }
 
 #[test]
@@ -73,17 +74,13 @@ fn cbor_wrong_type_is_data() {
 
 #[test]
 fn cbor_rejects_trailing_input() {
-    let encoded = encoded_point();
-    let mut bytes = encoded.clone();
+    let mut bytes = encoded_point();
     bytes.extend_from_slice(b"garbage");
 
     let error = <Cbor as Decode<Point>>::decode(&bytes).expect_err("garbage follows the point");
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
-    assert_eq!(
-        error.location(),
-        Some(Location::of_offset(&bytes, encoded.len()))
-    );
+    assert_eq!(error.location(), Location::new(1, 8));
 }
 
 #[test]
@@ -96,4 +93,13 @@ fn cbor_deep_nesting_is_syntax() {
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.reason(), Some("nesting is too deep"));
+}
+
+#[test]
+fn cbor_locates_a_malformed_header_by_byte() {
+    let error = <Cbor as Decode<Vec<u8>>>::decode(&[0x83, 0x0a, 0x18, 0xa0, 0x1c])
+        .expect_err("0x1c is a reserved header");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert_eq!(error.location(), Location::new(1, 5));
 }

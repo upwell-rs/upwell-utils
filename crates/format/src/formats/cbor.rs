@@ -8,8 +8,10 @@ use serde::de::DeserializeOwned;
 
 use ciborium::de::Error as DecodeError;
 
-use crate::formats::support::{data_at, data_from, reject_trailing, syntax_at, too_deep};
-use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
+use crate::formats::support::{
+    byte_location, data_at, data_from, reject_trailing, syntax_at, too_deep,
+};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// CBOR, a compact binary format: `.cbor`, `application/cbor`.
 ///
@@ -19,6 +21,8 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 /// `ciborium` says which. Two kinds of invalid CBOR are data errors too, because `ciborium`
 /// reports them as such: a break code where no indefinite-length item is open, and a two-byte
 /// simple value below 32.
+///
+/// A location in CBOR input is line 1, with the byte offset plus 1 as the column.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Cbor;
 
@@ -56,17 +60,9 @@ impl<T: DeserializeOwned> Decode<T> for Cbor {
 /// anything else a data error.
 fn classify(bytes: &[u8], error: DecodeError<std::io::Error>) -> FormatError {
     match error {
-        DecodeError::Syntax(offset) => {
-            syntax_at(Cbor::ID, Some(Location::of_offset(bytes, offset)), error)
-        }
-        DecodeError::Io(_) => syntax_at(
-            Cbor::ID,
-            Some(Location::of_offset(bytes, bytes.len())),
-            error,
-        ),
-        DecodeError::Semantic(Some(offset), _) => {
-            data_at(Cbor::ID, Some(Location::of_offset(bytes, offset)), error)
-        }
+        DecodeError::Syntax(offset) => syntax_at(Cbor::ID, byte_location(offset), error),
+        DecodeError::Io(_) => syntax_at(Cbor::ID, byte_location(bytes.len()), error),
+        DecodeError::Semantic(Some(offset), _) => data_at(Cbor::ID, byte_location(offset), error),
         DecodeError::RecursionLimitExceeded => too_deep(Cbor::ID, None),
         _ => data_from(Cbor::ID, error),
     }

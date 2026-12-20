@@ -8,7 +8,7 @@ use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, reject_trailing, syntax_at, too_deep, too_deep_at};
+use crate::formats::support::{byte_location, data_from, reject_trailing, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// MessagePack, a compact binary format: `.msgpack` and the `application/msgpack`,
@@ -20,7 +20,8 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 /// Input that is not valid MessagePack, is nested deeper than 128 levels or goes on after the
 /// value is a syntax error. Valid MessagePack that does not fit the target type, such as a
 /// wrong type or a missing field, is a data error. Neither carries a location, except the
-/// depth and trailing-input errors, which point at the offending byte.
+/// depth and trailing-input errors, which point at the offending byte: line 1, with the byte
+/// offset plus 1 as the column.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MessagePack;
 
@@ -45,7 +46,7 @@ impl<T: Serialize + ?Sized> Encode<T> for MessagePack {
 impl<T: DeserializeOwned> Decode<T> for MessagePack {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
         if let Some(offset) = depth::too_deep(bytes) {
-            return Err(too_deep_at(Self::ID, bytes, offset));
+            return Err(too_deep(Self::ID, byte_location(offset)));
         }
 
         let mut rest = bytes;

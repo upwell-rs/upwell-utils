@@ -148,10 +148,11 @@ mod support {
         syntax_at(format, location, NestingTooDeep).with_reason(TOO_DEEP)
     }
 
-    /// A syntax error in `format` for input nested past a depth limit at byte `offset`.
-    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
-    pub(super) fn too_deep_at(format: FormatId, bytes: &[u8], offset: usize) -> FormatError {
-        too_deep(format, Some(Location::of_offset(bytes, offset)))
+    /// The location of byte `offset` in binary input: line 1, and the offset plus 1 as the
+    /// column. Binary input has no lines or characters, so [`Location::of_offset`] does not fit.
+    #[allow(dead_code, reason = "only the binary formats locate errors by byte")]
+    pub(super) fn byte_location(offset: usize) -> Option<Location> {
+        Location::new(1, offset.checked_add(1)?)
     }
 
     /// The reason of the error for input that goes on after the value.
@@ -171,9 +172,11 @@ mod support {
 
     impl std::error::Error for TrailingInput {}
 
-    /// A syntax error in `format` when `rest`, the input left after the value, is not empty.
+    /// A syntax error in binary `format` when `rest`, the input left after the value, is not
+    /// empty.
     ///
-    /// `rest` must be a suffix of `bytes`; the error is located where it starts.
+    /// `rest` must be a suffix of `bytes`; the error is located at the [`byte_location`] where
+    /// it starts.
     #[allow(dead_code, reason = "only the binary formats check for trailing input")]
     pub(super) fn reject_trailing(
         format: FormatId,
@@ -186,12 +189,7 @@ mod support {
 
         let offset = bytes.len() - rest.len();
 
-        Err(syntax_at(
-            format,
-            Some(Location::of_offset(bytes, offset)),
-            TrailingInput,
-        )
-        .with_reason(TRAILING))
+        Err(syntax_at(format, byte_location(offset), TrailingInput).with_reason(TRAILING))
     }
 }
 

@@ -76,10 +76,7 @@ fn msgpack_rejects_deep_arrays_on_a_small_stack() {
     });
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
-    assert_eq!(
-        error.location(),
-        Some(Location::of_offset(&[0x91; 129], 128))
-    );
+    assert_eq!(error.location(), Location::new(1, 129));
 }
 
 #[test]
@@ -128,19 +125,17 @@ fn msgpack_missing_field_is_data() {
 fn msgpack_rejects_trailing_input() {
     let record = Record {
         name: "widget".to_owned(),
-        count: -7,
+        count: 10,
     };
-    let encoded = <MessagePack as Encode<Record>>::encode(&record).expect("a record encodes");
-    let mut bytes = encoded.clone();
+    let mut bytes = <MessagePack as Encode<Record>>::encode(&record).expect("a record encodes");
+    assert_eq!(bytes.len(), 20);
+    assert!(bytes.contains(&0x0a));
     bytes.extend_from_slice(b"garbage");
 
     let error = decode_error(&bytes);
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
-    assert_eq!(
-        error.location(),
-        Some(Location::of_offset(&bytes, encoded.len()))
-    );
+    assert_eq!(error.location(), Location::new(1, 21));
 }
 
 #[test]
@@ -152,4 +147,27 @@ fn msgpack_reads_an_extension_at_the_depth_limit() {
         on_small_stack(move || <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes));
 
     assert!(decoded.is_ok());
+}
+
+#[test]
+fn msgpack_locates_trailing_input_after_binary_by_byte() {
+    let bytes = [0x81, 0xa1, b'v', 0xc4, 2, 0x0a, 0xbf, 3];
+
+    let error = <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes)
+        .expect_err("a byte follows the map");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert_eq!(error.location(), Location::new(1, 8));
+}
+
+#[test]
+fn msgpack_locates_deep_nesting_after_a_line_feed_by_byte() {
+    let mut bytes = vec![0x92, 0x0a];
+    bytes.extend(nested_arrays(128));
+
+    let error = <MessagePack as Decode<serde_json::Value>>::decode(&bytes)
+        .expect_err("129 levels is past the limit");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert_eq!(error.location(), Location::new(1, 130));
 }
