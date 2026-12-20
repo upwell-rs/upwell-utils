@@ -39,7 +39,7 @@ on:
         description: "The package to release"
         required: true
         type: choice
-        options: [upwell-secret, upwell-live]
+        options: [upwell-secret, upwell-live, upwell-format]
       pre:
         description: "Pre-release label (pre, rc, ...): publishes X.Y.Z-<label>.<n>. Empty for a stable release."
         default: ""
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [upwell-secret, upwell-live]
+        package: [upwell-secret, upwell-live, upwell-format]
     permissions:
       contents: write
     concurrency:

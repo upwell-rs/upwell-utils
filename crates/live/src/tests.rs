@@ -81,6 +81,7 @@ fn replace_at_the_last_generation_panics() {
 fn publish_stores_only_a_newer_generation() {
     let publisher = Publisher::from_published(Published::new(3, Arc::new(3), 3));
     let live = publisher.reader();
+    let newer = record(4);
 
     let older = publisher.publish(record(2));
     let same = publisher.publish(record(3));
@@ -89,8 +90,6 @@ fn publish_stores_only_a_newer_generation() {
     assert!(!same);
     assert_eq!(live.generation(), 3);
     assert_eq!(*live.snapshot(), 3);
-
-    let newer = record(4);
 
     assert!(publisher.publish(Arc::clone(&newer)));
     assert!(Arc::ptr_eq(&live.current(), &newer));
@@ -188,6 +187,7 @@ fn guard_keeps_the_value_it_loaded() {
     let live = publisher.reader();
 
     let guard = live.get();
+
     publisher.replace(Arc::new(2), ());
 
     assert_eq!(*guard, 1);
@@ -201,6 +201,7 @@ fn clones_share_one_cell() {
 
     let live = publisher.reader();
     let copy = live.clone();
+
     publisher.clone().replace(Arc::new(2), ());
 
     assert_eq!(*copy.get(), 2);
@@ -235,9 +236,9 @@ fn weak_publisher_is_alive_while_any_handle_is() {
 #[test]
 fn debug_prints_the_generation_and_the_value() {
     let publisher = Publisher::new(Arc::new("value"), ());
-    publisher.replace(Arc::new("next"), ());
-
     let live = publisher.reader();
+
+    publisher.replace(Arc::new("next"), ());
 
     assert_eq!(
         format!("{live:?}"),

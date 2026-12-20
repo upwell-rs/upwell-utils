@@ -34,6 +34,11 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+          fallback: none
+      - run: cargo hack test -p upwell-format --feature-powerset --locked
 
   deny:
     name: cargo-deny
@@ -54,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [upwell-secret, upwell-live]
+        crate: [upwell-secret, upwell-live, upwell-format]
     steps:
       - uses: actions/checkout@v6
         with:

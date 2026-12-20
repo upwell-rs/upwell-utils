@@ -1,0 +1,34 @@
+[package]
+name = "upwell-format"
+version = "0.0.0"
+description = "A format core: identify a data format by id, extension or media type, and encode and decode through one pair of traits."
+readme = "README.md"
+keywords = ["format", "codec", "serialization", "media-type", "encode"]
+categories = ["encoding", "data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+serde = ["dep:serde"]
+json = ["serde", "dep:serde_json"]
+toml = ["serde", "dep:toml"]
+yaml = ["serde", "dep:serde_yaml_ng"]
+postcard = ["serde", "dep:postcard"]
+
+[dependencies]
+postcard = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+serde_yaml_ng = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
