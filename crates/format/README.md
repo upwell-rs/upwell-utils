@@ -16,6 +16,8 @@ A format core. A `Format` names a data format by id, file extensions and media t
 
 ## Features
 
+Requires Rust 1.88 (`json5` uses let chains).
+
 | Feature    | Format     | Id         | Extensions    | Media type               |
 |------------|------------|------------|---------------|--------------------------|
 | `json`     | `Json`     | `json`     | `json`        | `application/json`       |

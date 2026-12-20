@@ -45,7 +45,8 @@ format-features:
     cargo test -p upwell-format --all-features --locked
 
 msrv:
-    cargo +1.85.0 check --workspace --all-targets --all-features --locked
+    cargo +1.85.0 check -p upwell-secret -p upwell-live --all-targets --all-features --locked
+    cargo +1.88.0 check -p upwell-format --all-targets --all-features --locked
 
 # Once per clone: installs a post-checkout hook in the shared hooks directory that runs
 # scripts/worktree-setup.sh for every new worktree, and sets up this checkout.

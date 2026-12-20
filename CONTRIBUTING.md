@@ -1,7 +1,8 @@
 # Contributing
 
 Use stable Rust with `rustfmt` and `clippy`, just 1.42.4, cargo-nextest 0.9.140 and cargo-deny.
-The minimum supported Rust version is 1.85, the floor for edition 2024.
+The workspace default minimum supported Rust version is 1.85, the floor for edition 2024. A crate
+may raise its own: `upwell-format` needs 1.88 for `json5`.
 
 ```sh
 rustup component add rustfmt clippy
@@ -18,7 +19,7 @@ just test
 `.cargo/config.toml`), builds, `cargo deny check` and documentation. `just test` runs nextest and
 then doctests, which nextest does not execute. In CI, tests run on Linux (x86 and ARM) and Windows,
 and on macOS after merging to `master`; the rest runs on Linux only. Run `just msrv` after
-`rustup toolchain install 1.85.0`.
+`rustup toolchain install 1.85.0 1.88.0`.
 
 ## Rules for the crates
 
