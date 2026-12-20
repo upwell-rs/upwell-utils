@@ -60,7 +60,11 @@ impl Location {
         let mut offset = offset.min(input.len());
 
         for _ in 0..3 {
-            if offset < input.len() && offset > 0 && input[offset] & 0xC0 == 0x80 {
+            if offset < input.len()
+                && offset > 0
+                && input[offset] & 0xC0 == 0x80
+                && input[offset - 1] >= 0x80
+            {
                 offset -= 1;
             }
         }

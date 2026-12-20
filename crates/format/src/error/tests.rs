@@ -127,6 +127,18 @@ fn location_of_offset_inside_a_character_is_its_start() {
 }
 
 #[test]
+fn location_of_a_stray_continuation_byte_stays_on_its_line() {
+    assert_eq!(
+        Location::of_offset(b"a\n\x80", 2),
+        Location { line: 2, column: 1 }
+    );
+    assert_eq!(
+        Location::of_offset(b"a\x80", 1),
+        Location { line: 1, column: 2 }
+    );
+}
+
+#[test]
 fn format_ids_are_ordered_by_name() {
     assert!(FormatId::new("json") < FormatId::new("yaml"));
     assert_eq!(FormatId::new("a").as_str(), "a");
