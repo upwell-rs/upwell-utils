@@ -108,7 +108,6 @@ pub(crate) fn negotiate_offers<'a>(
 /// wins, so order the offers by preference. Without a header the first offer wins, and an offer
 /// with no media types never matches a header. Returns `None` when `len` is 0 or no offer fits.
 #[must_use]
-#[allow(dead_code, reason = "the crate root exports it in the wiring step")]
 pub fn negotiate<'a>(
     accept: Option<&str>,
     len: usize,

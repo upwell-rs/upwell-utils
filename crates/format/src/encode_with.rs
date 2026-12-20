@@ -16,8 +16,8 @@ use crate::{Cons, Encode, Format, FormatError, FormatSet, Nil};
 /// Encodes a `T` into bytes in this format, given a per-call context `C`.
 ///
 /// Implemented for every [`Encode<T>`](Encode) format, which ignores the context. A format that
-/// reads the context implements this trait instead of [`Encode`]; see the [module docs](self).
-#[allow(dead_code, reason = "the crate root exports it in the wiring step")]
+/// reads the context implements this trait instead of [`Encode`], because the blanket impl would
+/// overlap with an [`Encode`] impl for the same `T`.
 pub trait EncodeWith<T: ?Sized, C: ?Sized>: Format {
     /// Encodes `value`, with `context` available to the format.
     ///
@@ -34,7 +34,6 @@ impl<T: ?Sized, C: ?Sized, F: Encode<T>> EncodeWith<T, C> for F {
 }
 
 /// A [`FormatSet`] whose every member can encode a `T` given a context `C`.
-#[allow(dead_code, reason = "the crate root exports it in the wiring step")]
 pub trait EncodeWithSet<T: ?Sized, C: ?Sized>: FormatSet {
     /// Encodes `value` with the format at `index`, passing `context` on.
     ///

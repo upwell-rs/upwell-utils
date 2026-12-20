@@ -12,11 +12,13 @@ mod negotiate;
 mod set;
 
 pub use enabled::Enabled;
+pub use encode_with::{EncodeWith, EncodeWithSet};
 pub use error::{FormatError, FormatErrorKind, Location};
 pub use format::{Decode, Encode, Format};
 pub use id::FormatId;
 pub use key::{Key, media_type_essence, media_type_matches};
 pub use limits::{IntRange, Limits};
+pub use negotiate::negotiate;
 pub use set::{Cons, DecodeSet, EncodeSet, FormatSet, Nil};
 
 #[cfg(feature = "json")]
