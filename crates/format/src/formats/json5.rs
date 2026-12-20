@@ -1,5 +1,6 @@
 //! JSON5 through `json5`.
 
+mod depth;
 #[cfg(test)]
 mod tests;
 
@@ -15,9 +16,9 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 /// JSON names too. It is chosen to read `.json` and `application/json` input. It is never chosen
 /// to write them while a strict JSON format is in the set.
 ///
-/// Input that is not valid JSON5 is a syntax error with a location. Valid JSON5 that does not fit
-/// the target type, such as a wrong type or a missing field, is a data error, located when the
-/// error has a position.
+/// Input that is not valid JSON5, or is nested deeper than 128 levels, is a syntax error with a
+/// location. Valid JSON5 that does not fit the target type, such as a wrong type or a missing
+/// field, is a data error, located when the error has a position.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Json5;
 
@@ -52,19 +53,69 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
             )
         })?;
 
-        json5::from_str(text).map_err(|e| {
-            // `json5` is 0-based in both line and column, and reports its parser's own failures
-            // with a code. The failures of the target type, which serde raises, are custom
-            // messages without one.
-            let location = e
-                .position()
-                .and_then(|position| Location::new(position.line + 1, position.column + 1));
+        if let Some(offset) = depth::too_deep(bytes) {
+            return Err(syntax_at(
+                Self::ID,
+                Some(Location::of_offset(bytes, offset)),
+                NestingTooDeep,
+            )
+            .with_reason(TOO_DEEP));
+        }
 
-            if e.code().is_some() {
-                syntax_at(Self::ID, location, e)
-            } else {
-                data_at(Self::ID, location, e)
+        json5::from_str(text).map_err(|e| {
+            let location = locate(bytes, &e);
+
+            match json5::from_str::<serde::de::IgnoredAny>(text) {
+                Err(_) => syntax_at(Self::ID, location, e),
+                Ok(_) => data_at(Self::ID, location, e),
             }
         })
     }
+}
+
+/// The reason of the error for input nested past the depth limit.
+const TOO_DEEP: &str = "nesting deeper than 128 levels";
+
+/// The source of the error for input nested past the depth limit.
+#[derive(Debug)]
+struct NestingTooDeep;
+
+impl std::fmt::Display for NestingTooDeep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(TOO_DEEP)
+    }
+}
+
+impl std::error::Error for NestingTooDeep {}
+
+/// The location of `error`: the end of `bytes` for an error at the end of the input, else the
+/// position `json5` reports, which is 0-based in both line and column.
+fn locate(bytes: &[u8], error: &json5::Error) -> Option<Location> {
+    use json5::ErrorCode::{
+        EofParsingArray, EofParsingBool, EofParsingComment, EofParsingEscapeSequence,
+        EofParsingIdentifier, EofParsingNull, EofParsingNumber, EofParsingObject, EofParsingString,
+        EofParsingValue,
+    };
+
+    if matches!(
+        error.code(),
+        Some(
+            EofParsingArray
+                | EofParsingBool
+                | EofParsingComment
+                | EofParsingEscapeSequence
+                | EofParsingIdentifier
+                | EofParsingNull
+                | EofParsingNumber
+                | EofParsingObject
+                | EofParsingString
+                | EofParsingValue
+        )
+    ) {
+        return Some(Location::of_offset(bytes, bytes.len()));
+    }
+
+    error
+        .position()
+        .and_then(|position| Location::new(position.line + 1, position.column + 1))
 }

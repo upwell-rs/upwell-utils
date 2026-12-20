@@ -30,13 +30,14 @@ Requires Rust 1.88 (`json5` uses let chains).
 
 The formats are serde formats behind these features, and each feature implies `serde`. `serde`
 alone turns on no format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
-form; it needs no feature of its own.
+form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
+and `Yaml`.
 
 `Json5` reads everything JSON does, so it is lenient and also claims `json` and
 `application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so
-comments, trailing commas and unquoted keys are accepted. A `.json` file is still written by
-`SonicJson` or `Json`, never by `Json5`, so JSON5-only syntax is not written where JSON is
-expected.
+comments, trailing commas and unquoted keys are accepted. `Json5` writes a `.json` file only
+when no strict JSON format (`SonicJson`, `Json`) is enabled, so JSON5-only syntax is not written
+where JSON is expected while a strict format can write it.
 
 `Enabled` is the set of the formats whose feature is on, in the order `SonicJson`, `Json`,
 `Json5`, `Toml`, `Yaml`, `Ron`, `Postcard`, as a `Cons` list ending in `Nil`. With no format

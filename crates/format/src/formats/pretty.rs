@@ -44,6 +44,9 @@ use crate::{Decode, Format, FormatError, FormatId, Limits};
 mod tests;
 
 /// A format with `F`'s identity that writes `F`'s pretty form and reads as `F` does.
+///
+/// It encodes only for `Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`, the formats with a pretty
+/// form.
 pub struct Pretty<F>(PhantomData<fn() -> F>);
 
 impl<F> Pretty<F> {

@@ -57,3 +57,85 @@ fn json5_reads_plain_json() {
 
     assert_eq!(json5, json);
 }
+
+/// A record with two typed fields.
+#[derive(Deserialize, Debug)]
+#[allow(dead_code, reason = "the fields are only decoded")]
+struct Typed {
+    port: u16,
+    on: bool,
+}
+
+/// A record with an unknown field holding `depth` nested arrays.
+fn nested_unknown_field(depth: usize) -> Vec<u8> {
+    format!(
+        "{{x: 1, y: 2, extra: {}{}}}",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    )
+    .into_bytes()
+}
+
+#[test]
+fn json5_rejects_deep_nesting_with_a_location() {
+    let error = decode_error(&nested_unknown_field(100_000));
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert!(error.location().is_some());
+    assert!(!error.to_string().contains("[[["));
+}
+
+#[test]
+fn json5_reads_nesting_at_the_limit() {
+    let at_limit = nested_unknown_field(127);
+    let past_limit = nested_unknown_field(128);
+
+    assert!(<Json5 as Decode<Point>>::decode(&at_limit).is_ok());
+    assert_eq!(decode_error(&past_limit).kind(), FormatErrorKind::Syntax);
+}
+
+#[test]
+fn json5_does_not_count_brackets_in_strings_or_comments() {
+    let brackets = "[".repeat(300);
+    let input = format!(
+        "{{x: 1, // {brackets}\n y: 2, /* {brackets} */ s: \"{brackets}\", t: '\\'{brackets}'}}"
+    );
+
+    #[derive(Deserialize)]
+    #[allow(dead_code, reason = "the fields are only decoded")]
+    struct Loose {
+        x: i32,
+        y: i32,
+    }
+
+    assert!(<Json5 as Decode<Loose>>::decode(input.as_bytes()).is_ok());
+}
+
+#[test]
+fn json5_wrong_type_is_a_data_error() {
+    let port = <Json5 as Decode<Typed>>::decode(br#"{"port": "80", "on": true}"#)
+        .expect_err("a string is not a port");
+    let on = <Json5 as Decode<Typed>>::decode(br#"{"port": 80, "on": "yes"}"#)
+        .expect_err("a string is not a bool");
+
+    assert_eq!(port.kind(), FormatErrorKind::Data);
+    assert_eq!(on.kind(), FormatErrorKind::Data);
+}
+
+#[test]
+fn json5_malformed_numbers_are_syntax_errors() {
+    for input in ["[1-2]", "1.2.3", "1e5e5"] {
+        let error = <Json5 as Decode<Vec<i32>>>::decode(input.as_bytes())
+            .expect_err("the number is malformed");
+
+        assert_eq!(error.kind(), FormatErrorKind::Syntax, "{input}");
+    }
+}
+
+#[test]
+fn json5_locates_an_error_at_the_end_of_input() {
+    let error = decode_error(b"{\n\n port: 1");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert_eq!(error.location().map(|location| location.line), Some(3));
+}
