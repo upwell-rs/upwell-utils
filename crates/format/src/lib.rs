@@ -6,6 +6,7 @@ mod format;
 mod formats;
 mod id;
 mod key;
+mod limits;
 mod set;
 
 pub use enabled::Enabled;
@@ -13,6 +14,7 @@ pub use error::{FormatError, FormatErrorKind, Location};
 pub use format::{Decode, Encode, Format};
 pub use id::FormatId;
 pub use key::{Key, media_type_essence, media_type_matches};
+pub use limits::{IntRange, Limits};
 pub use set::{Cons, DecodeSet, EncodeSet, FormatSet, Nil};
 
 #[cfg(feature = "json")]

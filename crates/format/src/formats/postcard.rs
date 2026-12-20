@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::data_from;
+use crate::formats::support::data_from;
 use crate::{Decode, Encode, Format, FormatError, FormatId};
 
 /// Postcard, a compact binary format: no extension, `application/x-postcard`.

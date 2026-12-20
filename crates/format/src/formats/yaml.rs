@@ -3,8 +3,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::{data_from, syntax_at};
-use crate::{Decode, Encode, Format, FormatError, FormatId, Location};
+use crate::formats::support::{data_at, data_from, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// YAML: `.yaml`, `.yml`, `application/yaml`.
 ///
@@ -17,6 +17,13 @@ impl Format for Yaml {
     const ID: FormatId = FormatId::new("yaml");
     const EXTENSIONS: &'static [&'static str] = &["yaml", "yml"];
     const MEDIA_TYPES: &'static [&'static str] = &["application/yaml"];
+    const LIMITS: Limits = Limits {
+        null: true,
+        ints: IntRange::I64OrU64,
+        non_finite: true,
+        integral_floats: true,
+        root_map: false,
+    };
 }
 
 impl<T: Serialize + ?Sized> Encode<T> for Yaml {
@@ -34,10 +41,7 @@ impl<T: DeserializeOwned> Decode<T> for Yaml {
 
             match serde_yaml_ng::from_slice::<serde_yaml_ng::Value>(bytes) {
                 Err(_) => syntax_at(Self::ID, location, e),
-                Ok(_) => match location {
-                    Some(location) => data_from(Self::ID, e).with_location(location),
-                    None => data_from(Self::ID, e),
-                },
+                Ok(_) => data_at(Self::ID, location, e),
             }
         })
     }

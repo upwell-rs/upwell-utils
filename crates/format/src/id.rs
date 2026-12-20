@@ -5,7 +5,7 @@ use std::fmt;
 /// The stable name of a [`Format`](crate::Format), such as `json`.
 ///
 /// An id is a `'static` string, so it is cheap to copy and compare and can be built in a `const`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct FormatId(&'static str);
 
 impl FormatId {
@@ -17,7 +17,7 @@ impl FormatId {
 
     /// The name as a string.
     #[must_use]
-    pub const fn as_str(&self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         self.0
     }
 }

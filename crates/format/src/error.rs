@@ -32,12 +32,44 @@ impl fmt::Display for FormatErrorKind {
 }
 
 /// Where in the input an error was found, counted from 1.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Location {
     /// The line, from 1.
     pub line: usize,
     /// The column, from 1.
     pub column: usize,
+}
+
+impl Location {
+    /// A location at `line` and `column`, both counted from 1, or `None` when either is 0.
+    #[must_use]
+    pub const fn new(line: usize, column: usize) -> Option<Self> {
+        if line == 0 || column == 0 {
+            None
+        } else {
+            Some(Self { line, column })
+        }
+    }
+
+    /// The location of the byte `offset` in `input`, counting the column in characters.
+    ///
+    /// An `offset` past the end of `input` is the end of `input`.
+    #[must_use]
+    pub fn of_offset(input: &[u8], offset: usize) -> Self {
+        let before = &input[..offset.min(input.len())];
+        let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
+        let line_start = before
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |at| at + 1);
+        let column = before[line_start..]
+            .iter()
+            .filter(|&&b| b & 0xC0 != 0x80)
+            .count()
+            + 1;
+
+        Self { line, column }
+    }
 }
 
 impl fmt::Display for Location {
@@ -48,8 +80,8 @@ impl fmt::Display for Location {
 
 /// A failed encode or decode: the format, what kind of failure, where, and the parser's own error.
 ///
-/// `Display` and `Debug` print the format, the kind and the location, never the payload, so the
-/// error is safe to log. [`source`](Error::source) returns the parser's error, which may quote
+/// `Display` and `Debug` print the format, the kind, the location, the path and the reason, never
+/// the payload, so the error is safe to log. [`source`](Error::source) returns the parser's error, which may quote
 /// the input: do not log it where the input is secret.
 ///
 /// The error carries no status code. A protocol maps it to its own.
@@ -58,6 +90,8 @@ pub struct FormatError {
     format: FormatId,
     kind: FormatErrorKind,
     location: Option<Location>,
+    path: Option<String>,
+    reason: Option<&'static str>,
     source: Option<Box<dyn Error + Send + Sync>>,
 }
 
@@ -67,6 +101,8 @@ impl FormatError {
             format,
             kind,
             location: None,
+            path: None,
+            reason: None,
             source: None,
         }
     }
@@ -99,6 +135,36 @@ impl FormatError {
         self
     }
 
+    /// Records the dotted key path where an edit or encode failed: key names only, never values.
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+
+        self
+    }
+
+    /// Records a fixed reason for the failure, which holds no input text.
+    pub fn with_reason(mut self, reason: &'static str) -> Self {
+        self.reason = Some(reason);
+
+        self
+    }
+
+    /// Drops the [`source`](Error::source): the form to keep when the input may hold secrets.
+    pub fn without_source(mut self) -> Self {
+        self.source = None;
+
+        self
+    }
+
+    /// Keeps an already boxed error as the [`source`](Error::source).
+    ///
+    /// The source may quote the input; it is never printed by this error's `Display`.
+    pub fn with_boxed_source(mut self, source: Box<dyn Error + Send + Sync>) -> Self {
+        self.source = Some(source);
+
+        self
+    }
+
     /// Keeps the parser's error as the [`source`](Error::source).
     ///
     /// The source may quote the input; it is never printed by this error's `Display`.
@@ -125,6 +191,18 @@ impl FormatError {
     pub fn location(&self) -> Option<Location> {
         self.location
     }
+
+    /// The dotted key path where an edit or encode failed, when known.
+    #[must_use]
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+
+    /// The fixed reason for the failure, when one is known.
+    #[must_use]
+    pub fn reason(&self) -> Option<&'static str> {
+        self.reason
+    }
 }
 
 impl fmt::Display for FormatError {
@@ -133,6 +211,14 @@ impl fmt::Display for FormatError {
 
         if let Some(location) = self.location {
             write!(f, " at {location}")?;
+        }
+
+        if let Some(path) = &self.path {
+            write!(f, " at '{path}'")?;
+        }
+
+        if let Some(reason) = self.reason {
+            write!(f, ": {reason}")?;
         }
 
         Ok(())
@@ -145,6 +231,8 @@ impl fmt::Debug for FormatError {
             .field("format", &self.format)
             .field("kind", &self.kind)
             .field("location", &self.location)
+            .field("path", &self.path)
+            .field("reason", &self.reason)
             .field("has_source", &self.source.is_some())
             .finish()
     }
