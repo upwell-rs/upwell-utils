@@ -1,0 +1,18 @@
+[package]
+name = "upwell-live"
+version = "0.0.0"
+description = "A lock-free hot-reload cell: a read handle and a publisher that never moves the generation backwards."
+readme = "README.md"
+keywords = ["reload", "live", "arc-swap", "hot-reload", "config"]
+categories = ["concurrency", "data-structures"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arc-swap = { workspace = true }

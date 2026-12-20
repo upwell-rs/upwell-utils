@@ -1,17 +1,16 @@
-# Releases run through retrokiller543/release-flow (.github/workflows/release.yml): a release PR
-# by hand on any branch, publishing when a push changes a version. Pre-releases publish from a
-# release branch (release/<topic>); a stable version publishes from master.
+# release-plz settings shared by every crate. release-flow's `package` input releases one crate at a
+# time: it writes the one-crate config (that package on, the rest off) in a copy of this file.
 #
-# Every crate is released independently: its own version, its own tag (`<package>-v<version>`,
-# for example `upwell-secret-v0.1.0`) and its own hand-written CHANGELOG.md in Keep a Changelog
-# form. There is no `version_group`.
+# - semver_check: cargo-semver-checks against the last published version turns a breaking change
+#   into a major bump (a minor one while 0.x).
+# - git_tag_name: each crate has its own tag, `<package>-v<version>` (`upwell-live-v0.1.0`).
+# - changelog_update = true: release-plz writes each crate's CHANGELOG.md from the Conventional
+#   Commits since its last release.
+# There is no version_group: every crate has its own version.
 
 [workspace]
-# The next version also follows the public API: cargo-semver-checks against the last published
-# version turns a breaking change into a major bump (a minor one while 0.x).
 semver_check = true
 pr_labels = ["release"]
 git_tag_name = "{{ package }}-v{{ version }}"
 git_release_type = "auto"
-# Changelogs are written by hand, per crate.
-changelog_update = false
+changelog_update = true
