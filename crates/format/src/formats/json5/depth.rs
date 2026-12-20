@@ -25,6 +25,7 @@ pub(super) fn too_deep(bytes: &[u8]) -> Option<usize> {
             b'/' => index = end_of_comment(bytes, index),
             _ => {}
         }
+
         index += 1;
     }
 
@@ -41,20 +42,26 @@ fn end_of_string(bytes: &[u8], start: usize, quote: u8) -> usize {
             _ if byte == quote => return index,
             _ => {}
         }
+
         index += 1;
     }
 
     bytes.len()
 }
 
+/// Whether a JSON5 line terminator starts at `index`: `\n`, `\r`, U+2028 or U+2029.
+fn is_line_terminator(bytes: &[u8], index: usize) -> bool {
+    matches!(bytes[index], b'\n' | b'\r')
+        || matches!(bytes.get(index..index + 3), Some([0xE2, 0x80, 0xA8 | 0xA9]))
+}
+
 /// The index of the last byte of the comment starting at `start`, or `start` when none starts
 /// there.
 fn end_of_comment(bytes: &[u8], start: usize) -> usize {
     match bytes.get(start + 1) {
-        Some(b'/') => bytes[start..]
-            .iter()
-            .position(|&byte| byte == b'\n')
-            .map_or(bytes.len(), |offset| start + offset),
+        Some(b'/') => (start..bytes.len())
+            .find(|&index| is_line_terminator(bytes, index))
+            .unwrap_or(bytes.len()),
         Some(b'*') => bytes[start + 2..]
             .windows(2)
             .position(|pair| pair == b"*/")

@@ -139,3 +139,27 @@ fn json5_locates_an_error_at_the_end_of_input() {
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location().map(|location| location.line), Some(3));
 }
+
+#[test]
+fn json5_counts_brackets_after_every_line_comment_terminator() {
+    for terminator in ["\n", "\r", "\u{2028}", "\u{2029}"] {
+        let deep = "[".repeat(100_000);
+        let input = format!("{{x: 1, y: 2, // x{terminator}extra: {deep}}}");
+
+        let error = decode_error(input.as_bytes());
+
+        assert_eq!(error.kind(), FormatErrorKind::Syntax, "{terminator:?}");
+        assert!(error.to_string().contains("nesting deeper than 128 levels"));
+    }
+}
+
+#[test]
+fn json5_counts_brackets_after_a_comment_with_other_multibyte_text() {
+    let deep = "[".repeat(100_000);
+    let input = format!("{{x: 1, y: 2, // é’ x\nextra: {deep}}}");
+
+    let error = decode_error(input.as_bytes());
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    assert!(error.to_string().contains("nesting deeper than 128 levels"));
+}
