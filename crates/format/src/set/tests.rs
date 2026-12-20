@@ -198,6 +198,14 @@ fn negotiate_prefers_a_strict_format_then_the_earlier_one() {
 
 #[cfg(all(feature = "json", feature = "yaml"))]
 #[test]
+fn negotiate_finds_no_real_format_for_a_text_wildcard() {
+    use crate::{Json, Yaml};
+
+    assert_eq!(<(Json, Yaml)>::negotiate(Some("text/*")), None);
+}
+
+#[cfg(all(feature = "json", feature = "yaml"))]
+#[test]
 fn negotiate_honours_weights_over_real_formats() {
     use crate::{Json, Yaml};
 
@@ -239,6 +247,7 @@ fn an_out_of_range_error_names_the_first_format_of_the_set() {
     ];
 
     for error in errors {
+        assert_eq!(error.reason(), Some("format index out of range"));
         assert_eq!(error.format(), Alpha::ID);
     }
 }

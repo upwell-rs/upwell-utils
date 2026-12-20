@@ -16,6 +16,28 @@ fn any_allows_everything() {
     );
 }
 
+#[test]
+fn builders_change_one_field_each() {
+    const LIMITS: Limits = Limits::ANY
+        .with_null(false)
+        .with_ints(IntRange::I64)
+        .with_non_finite(false)
+        .with_integral_floats(false)
+        .with_root_map(true);
+
+    assert_eq!(
+        (
+            LIMITS.null,
+            LIMITS.ints,
+            LIMITS.non_finite,
+            LIMITS.integral_floats,
+            LIMITS.root_map
+        ),
+        (false, IntRange::I64, false, false, true)
+    );
+    assert_eq!(Limits::ANY.with_null(true), Limits::ANY);
+}
+
 #[cfg(feature = "toml")]
 #[test]
 fn toml_limits_need_a_map_root_and_no_null() {

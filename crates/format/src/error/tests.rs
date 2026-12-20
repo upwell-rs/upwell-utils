@@ -96,10 +96,34 @@ fn display_appends_path_and_reason_after_the_location() {
 
     assert_eq!(
         error.to_string(),
-        "json: data error at line 1, column 2 at 'a.b': not a table"
+        r#"json: data error at line 1, column 2 at "a.b": not a table"#
     );
     assert_eq!(error.path(), Some("a.b"));
     assert_eq!(error.reason(), Some("not a table"));
+}
+
+#[test]
+fn display_escapes_the_path() {
+    let error = FormatError::data(JSON).with_path("a\n'b");
+
+    assert_eq!(error.to_string(), r#"json: data error at "a\n'b""#);
+    assert!(!error.to_string().contains('\n'));
+}
+
+#[test]
+fn location_of_offset_inside_a_character_is_its_start() {
+    let expected = Location { line: 1, column: 1 };
+
+    assert_eq!(Location::of_offset("é".as_bytes(), 1), expected);
+    assert_eq!(Location::of_offset("é".as_bytes(), 0), expected);
+    assert_eq!(
+        Location::of_offset("é".as_bytes(), 2),
+        Location { line: 1, column: 2 }
+    );
+    assert_eq!(
+        Location::of_offset("a€".as_bytes(), 3),
+        Location { line: 1, column: 2 }
+    );
 }
 
 #[test]

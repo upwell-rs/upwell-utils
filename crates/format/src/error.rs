@@ -53,10 +53,19 @@ impl Location {
 
     /// The location of the byte `offset` in `input`, counting the column in characters.
     ///
-    /// An `offset` past the end of `input` is the end of `input`.
+    /// An `offset` past the end of `input` is the end of `input`, and one inside a multi-byte
+    /// character is the start of that character.
     #[must_use]
     pub fn of_offset(input: &[u8], offset: usize) -> Self {
-        let before = &input[..offset.min(input.len())];
+        let mut offset = offset.min(input.len());
+
+        for _ in 0..3 {
+            if offset < input.len() && offset > 0 && input[offset] & 0xC0 == 0x80 {
+                offset -= 1;
+            }
+        }
+
+        let before = &input[..offset];
         let line = before.iter().filter(|&&b| b == b'\n').count() + 1;
         let line_start = before
             .iter()
@@ -81,7 +90,9 @@ impl fmt::Display for Location {
 /// A failed encode or decode: the format, what kind of failure, where, and the parser's own error.
 ///
 /// `Display` and `Debug` print the format, the kind, the location, the path and the reason, never
-/// the payload, so the error is safe to log. [`source`](Error::source) returns the parser's error, which may quote
+/// the payload, so the error is safe to log. The path is supplied by the caller: it holds key
+/// names, which come from the input, and never values. `Display` prints it escaped, so a key
+/// cannot forge or split a log line. [`source`](Error::source) returns the parser's error, which may quote
 /// the input: do not log it where the input is secret.
 ///
 /// The error carries no status code. A protocol maps it to its own.
@@ -135,7 +146,10 @@ impl FormatError {
         self
     }
 
-    /// Records the dotted key path where an edit or encode failed: key names only, never values.
+    /// Records the dotted key path where an edit or encode failed.
+    ///
+    /// The caller supplies the path. It must hold key names only, never values. Key names come
+    /// from the input, so `Display` prints the path escaped.
     pub fn with_path(mut self, path: impl Into<String>) -> Self {
         self.path = Some(path.into());
 
@@ -214,7 +228,7 @@ impl fmt::Display for FormatError {
         }
 
         if let Some(path) = &self.path {
-            write!(f, " at '{path}'")?;
+            write!(f, " at {path:?}")?;
         }
 
         if let Some(reason) = self.reason {

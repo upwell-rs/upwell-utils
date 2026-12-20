@@ -15,7 +15,7 @@ const NO_FORMAT: FormatId = FormatId::new("unknown");
 
 /// The error for an index that names no member of set `S`, naming the set's first format.
 pub(crate) fn out_of_range<S: FormatSet + ?Sized>() -> FormatError {
-    FormatError::unsupported(S::id(0).unwrap_or(NO_FORMAT))
+    FormatError::unsupported(S::id(0).unwrap_or(NO_FORMAT)).with_reason("format index out of range")
 }
 
 /// Whether the format at `index` in set `S` claims `key`.

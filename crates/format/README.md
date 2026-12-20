@@ -12,7 +12,7 @@ A format core. A `Format` names a data format by id, file extensions and media t
 - The error has no status code. A protocol maps it to its own.
 - `FormatSet` is an ordered list of formats: a tuple of one to six formats, `Cons<H, Tl>` ending in
   `Nil`, or a single format. `EncodeSet` and `DecodeSet` encode or decode with the format at an
-  index that `FormatSet::find` returned.
+  index that `FormatSet::find_reader` or `FormatSet::find_writer` returned.
 
 ## Features
 
@@ -108,7 +108,8 @@ assert_eq!(
 `Format::LIMITS` says what a format's writer can hold, as `Limits`: whether it writes null, which
 integers (`IntRange`), non-finite floats, floats with no fraction as floats, and whether the root
 must be a map. A caller checks a value against it before writing. The default is `Limits::ANY`, and
-`FormatSet::limits` reads the limits of the format at an index.
+`FormatSet::limits` reads the limits of the format at an index. `Limits` is `#[non_exhaustive]`, so
+build one from `Limits::ANY` with the `with_*` builders, such as `Limits::ANY.with_null(false)`.
 
 ## Lenient formats
 
@@ -146,7 +147,8 @@ assert_eq!(<Set as FormatSet>::find_writer(Key::Extension("cfg")), Some(0));
 `FormatSet::negotiate` picks the format to write for an `Accept` header: `q` weights count, `*/*`
 and `type/*` rank below an exact match, `q=0` excludes a type, and a strict format beats a lenient
 one of the same weight. The free `negotiate` does the same for any list of offers. A missing header
-picks the first offer, and `None` means nothing fits.
+picks the first offer for the free `negotiate` and the first strict format for
+`FormatSet::negotiate`, and `None` means nothing fits.
 
 ```rust
 use upwell_format::negotiate;

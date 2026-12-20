@@ -37,6 +37,46 @@ impl Limits {
         integral_floats: true,
         root_map: false,
     };
+
+    /// These limits with whether the format can write a null set to `null`.
+    #[must_use]
+    pub const fn with_null(mut self, null: bool) -> Self {
+        self.null = null;
+
+        self
+    }
+
+    /// These limits with the integers the format can write set to `ints`.
+    #[must_use]
+    pub const fn with_ints(mut self, ints: IntRange) -> Self {
+        self.ints = ints;
+
+        self
+    }
+
+    /// These limits with whether the format can write infinity and NaN set to `non_finite`.
+    #[must_use]
+    pub const fn with_non_finite(mut self, non_finite: bool) -> Self {
+        self.non_finite = non_finite;
+
+        self
+    }
+
+    /// These limits with whether the format keeps `1.0` a float set to `integral_floats`.
+    #[must_use]
+    pub const fn with_integral_floats(mut self, integral_floats: bool) -> Self {
+        self.integral_floats = integral_floats;
+
+        self
+    }
+
+    /// These limits with whether the root must be a map set to `root_map`.
+    #[must_use]
+    pub const fn with_root_map(mut self, root_map: bool) -> Self {
+        self.root_map = root_map;
+
+        self
+    }
 }
 
 #[cfg(test)]
