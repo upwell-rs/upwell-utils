@@ -7,6 +7,7 @@ mod formats;
 mod id;
 mod key;
 mod limits;
+mod negotiate;
 mod set;
 
 pub use enabled::Enabled;

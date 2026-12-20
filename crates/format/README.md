@@ -33,9 +33,9 @@ The four formats are serde formats behind these features, and each feature impli
 use upwell_format::{Enabled, FormatSet, Key};
 
 #[cfg(feature = "json")]
-assert_eq!(<Enabled as FormatSet>::find(Key::Extension("json")), Some(0));
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::Extension("json")), Some(0));
 #[cfg(all(feature = "json", feature = "toml"))]
-assert_eq!(<Enabled as FormatSet>::find(Key::MediaType("application/toml")), Some(1));
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")), Some(1));
 ```
 
 ## Example
