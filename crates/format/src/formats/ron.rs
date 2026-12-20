@@ -6,14 +6,14 @@ mod tests;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, syntax_at};
+use crate::formats::support::{data_at, data_from, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// RON: `.ron`, with no media type.
 ///
-/// Every decode failure is a syntax error with a location. `ron` reports syntax and the shape of
-/// the value in one error type, and it does not tell them apart, so a value of the wrong shape is
-/// reported as a syntax error too.
+/// Input that is not valid RON is a syntax error with a location. Valid RON that does not fit the
+/// target type, such as a wrong type or a missing field, is a data error, located when the error
+/// has a position.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Ron;
 
@@ -43,11 +43,12 @@ impl<T: DeserializeOwned> Decode<T> for Ron {
         })?;
 
         ron::from_str(text).map_err(|e| {
-            // `ron` is 1-based in both line and column.
-            let start = e.span.start;
-            let location = Location::new(start.line, start.col);
+            let location = Location::new(e.span.start.line, e.span.start.col);
 
-            syntax_at(Self::ID, location, e)
+            match ron::from_str::<ron::Value>(text) {
+                Err(_) => syntax_at(Self::ID, location, e),
+                Ok(_) => data_at(Self::ID, location, e),
+            }
         })
     }
 }

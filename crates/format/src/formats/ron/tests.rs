@@ -37,3 +37,10 @@ fn ron_invalid_utf8_is_a_syntax_error() {
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
 }
+
+#[test]
+fn ron_wrong_type_is_a_data_error() {
+    let error = decode_error(b"Point(x: \"a\", y: 2)");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+}
