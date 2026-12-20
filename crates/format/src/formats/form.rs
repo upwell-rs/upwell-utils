@@ -1,8 +1,13 @@
 //! URL-encoded forms through `serde_urlencoded`.
 
-// Temporary: the Encode and Decode impls that replace this stub use the crate.
-use crate::{Format, FormatId, IntRange, Limits};
-use serde_urlencoded as _;
+#[cfg(test)]
+mod tests;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::formats::support::data_from;
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// URL-encoded form data: no extension, `application/x-www-form-urlencoded`.
 ///
@@ -18,4 +23,18 @@ impl Format for Form {
         .with_null(false)
         .with_ints(IntRange::I64OrU64)
         .with_root_map(true);
+}
+
+impl<T: Serialize + ?Sized> Encode<T> for Form {
+    fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        serde_urlencoded::to_string(value)
+            .map(String::into_bytes)
+            .map_err(|e| data_from(Self::ID, e))
+    }
+}
+
+impl<T: DeserializeOwned> Decode<T> for Form {
+    fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        serde_urlencoded::from_bytes(bytes).map_err(|e| data_from(Self::ID, e))
+    }
 }
