@@ -8,7 +8,7 @@ mod tree;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, syntax_at};
+use crate::formats::support::{data_from, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON5: `.json5` and `.json`, `application/json5` and `application/json`.
@@ -51,12 +51,10 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
             .map_err(|e| syntax_at(Self::ID, Some(json5_location(&bytes[..e.valid_up_to()])), e))?;
 
         if let Some(offset) = depth::too_deep(bytes) {
-            return Err(syntax_at(
+            return Err(too_deep(
                 Self::ID,
-                Some(json5_location(&bytes[..offset.min(bytes.len())])),
-                NestingTooDeep,
-            )
-            .with_reason(TOO_DEEP));
+                json5_location(&bytes[..offset.min(bytes.len())]),
+            ));
         }
 
         let tree =
@@ -65,21 +63,6 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
         T::deserialize(tree).map_err(|e| data_from(Self::ID, e))
     }
 }
-
-/// The reason of the error for input nested past the depth limit.
-const TOO_DEEP: &str = "nesting deeper than 128 levels";
-
-/// The source of the error for input nested past the depth limit.
-#[derive(Debug)]
-struct NestingTooDeep;
-
-impl std::fmt::Display for NestingTooDeep {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(TOO_DEEP)
-    }
-}
-
-impl std::error::Error for NestingTooDeep {}
 
 /// The location of `error`: the end of `bytes` for an error at the end of the input, else the
 /// position `json5` reports, which is 0-based in both line and column.

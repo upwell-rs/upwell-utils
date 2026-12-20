@@ -122,6 +122,75 @@ mod support {
             None => error,
         }
     }
+
+    /// The reason of the error for input nested past the depth limit.
+    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
+    const TOO_DEEP: &str = "nesting deeper than 128 levels";
+
+    /// The source of the error for input nested past the depth limit.
+    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
+    #[derive(Debug)]
+    struct NestingTooDeep;
+
+    impl std::fmt::Display for NestingTooDeep {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(TOO_DEEP)
+        }
+    }
+
+    impl std::error::Error for NestingTooDeep {}
+
+    /// A syntax error in `format` for input nested past the depth limit, at `location`.
+    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
+    pub(super) fn too_deep(format: FormatId, location: Location) -> FormatError {
+        syntax_at(format, Some(location), NestingTooDeep).with_reason(TOO_DEEP)
+    }
+
+    /// A syntax error in `format` for input nested past the depth limit at byte `offset`.
+    #[allow(dead_code, reason = "only the formats with a depth guard use it")]
+    pub(super) fn too_deep_at(format: FormatId, bytes: &[u8], offset: usize) -> FormatError {
+        too_deep(format, Location::of_offset(bytes, offset))
+    }
+
+    /// The reason of the error for input that goes on after the value.
+    #[allow(dead_code, reason = "only the binary formats check for trailing input")]
+    const TRAILING: &str = "input continues after the value";
+
+    /// The source of the error for input that goes on after the value.
+    #[allow(dead_code, reason = "only the binary formats check for trailing input")]
+    #[derive(Debug)]
+    struct TrailingInput;
+
+    impl std::fmt::Display for TrailingInput {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(TRAILING)
+        }
+    }
+
+    impl std::error::Error for TrailingInput {}
+
+    /// A syntax error in `format` when `rest`, the input left after the value, is not empty.
+    ///
+    /// `rest` must be a suffix of `bytes`; the error is located where it starts.
+    #[allow(dead_code, reason = "only the binary formats check for trailing input")]
+    pub(super) fn reject_trailing(
+        format: FormatId,
+        bytes: &[u8],
+        rest: &[u8],
+    ) -> Result<(), FormatError> {
+        if rest.is_empty() {
+            return Ok(());
+        }
+
+        let offset = bytes.len() - rest.len();
+
+        Err(syntax_at(
+            format,
+            Some(Location::of_offset(bytes, offset)),
+            TrailingInput,
+        )
+        .with_reason(TRAILING))
+    }
 }
 
 #[cfg(all(

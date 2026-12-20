@@ -6,10 +6,16 @@ mod tests;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, syntax_at};
+use ciborium::de::Error as DecodeError;
+
+use crate::formats::support::{data_at, data_from, reject_trailing, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// CBOR, a compact binary format: `.cbor`, `application/cbor`.
+///
+/// Input that is not valid CBOR, ends early or goes on after the value is a syntax error at the
+/// byte where it fails. Valid CBOR that does not fit the target type is a data error, located
+/// at the item that failed when `ciborium` says which.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Cbor;
 
@@ -33,11 +39,31 @@ impl<T: Serialize + ?Sized> Encode<T> for Cbor {
 
 impl<T: DeserializeOwned> Decode<T> for Cbor {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        ciborium::from_reader(bytes).map_err(|e| match e {
-            ciborium::de::Error::Syntax(offset) => {
-                syntax_at(Self::ID, Some(Location::of_offset(bytes, offset)), e)
-            }
-            _ => data_from(Self::ID, e),
-        })
+        let mut rest = bytes;
+
+        let value = ciborium::from_reader(&mut rest).map_err(|e| classify(bytes, e))?;
+
+        reject_trailing(Self::ID, bytes, rest)?;
+
+        Ok(value)
+    }
+}
+
+/// The error for a failed decode of `bytes`: malformed or truncated input is a syntax error,
+/// anything else a data error.
+fn classify(bytes: &[u8], error: DecodeError<std::io::Error>) -> FormatError {
+    match error {
+        DecodeError::Syntax(offset) => {
+            syntax_at(Cbor::ID, Some(Location::of_offset(bytes, offset)), error)
+        }
+        DecodeError::Io(_) => syntax_at(
+            Cbor::ID,
+            Some(Location::of_offset(bytes, bytes.len())),
+            error,
+        ),
+        DecodeError::Semantic(Some(offset), _) => {
+            data_at(Cbor::ID, Some(Location::of_offset(bytes, offset)), error)
+        }
+        _ => data_from(Cbor::ID, error),
     }
 }

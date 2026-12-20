@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{Decode, Encode, Format, FormatError, Xml};
+use crate::{Decode, Encode, Format, FormatError, FormatErrorKind, Xml};
 
 /// A two-field record the tests encode and decode.
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
@@ -31,4 +33,43 @@ fn xml_garbage_is_an_error_with_its_id() {
     let error = decode_error(b"<a><b></a>");
 
     assert_eq!(error.format(), Xml::ID);
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+}
+
+#[test]
+fn xml_truncated_input_is_syntax() {
+    let error = decode_error(b"<root><name>widget</name>");
+
+    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+}
+
+#[test]
+fn xml_missing_field_is_data() {
+    let error = decode_error(b"<root><name>widget</name></root>");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+}
+
+#[test]
+fn xml_map_root_round_trips() {
+    let map = BTreeMap::from([("a".to_owned(), 1_i64), ("b".to_owned(), -2)]);
+
+    let bytes = <Xml as Encode<BTreeMap<String, i64>>>::encode(&map).expect("a map encodes");
+    let decoded =
+        <Xml as Decode<BTreeMap<String, i64>>>::decode(&bytes).expect("the encoded map decodes");
+
+    assert_eq!(decoded, map);
+}
+
+#[test]
+fn xml_writes_floats_with_no_fraction_as_integers() {
+    #[derive(Serialize)]
+    struct Ratio {
+        value: f64,
+    }
+
+    let bytes = <Xml as Encode<Ratio>>::encode(&Ratio { value: 1.0 }).expect("a ratio encodes");
+
+    assert_eq!(bytes, b"<root><value>1</value></root>");
+    const { assert!(!Xml::LIMITS.integral_floats) };
 }

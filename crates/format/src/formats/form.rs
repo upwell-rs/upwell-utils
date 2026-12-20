@@ -12,13 +12,19 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 /// URL-encoded form data: no extension, `application/x-www-form-urlencoded`.
 ///
 /// A form is a flat map of text pairs, so the root must be a map and there is no null.
+///
+/// `Form` writes only a flat map or struct of scalars: a nested map or sequence fails to
+/// encode. Every value is written as text, and scalars read back from that text, so a
+/// self-describing target such as `serde_json::Value` reads every value as a string.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Form;
 
 impl Format for Form {
     const ID: FormatId = FormatId::new("form");
     const MEDIA_TYPES: &'static [&'static str] = &["application/x-www-form-urlencoded"];
-    /// A form holds text pairs under a map, and reads integers as `i64` or `u64`.
+    /// A form holds text pairs under a map, and reads integers as `i64` or `u64`. Only flat
+    /// maps of scalars encode: nested maps and sequences fail at encode, which these limits do
+    /// not express. Scalars read back from their text.
     const LIMITS: Limits = Limits::ANY
         .with_null(false)
         .with_ints(IntRange::I64OrU64)

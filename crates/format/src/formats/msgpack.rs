@@ -1,12 +1,14 @@
 //! MessagePack through `rmp-serde`.
 
+mod depth;
 #[cfg(test)]
 mod tests;
 
+use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::data_from;
+use crate::formats::support::{data_from, reject_trailing, syntax_at, too_deep_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// MessagePack, a compact binary format: `.msgpack` and the `application/msgpack`,
@@ -14,6 +16,11 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 ///
 /// Structs are written as maps keyed by field name, so a reader that does not know the
 /// field order can still read them.
+///
+/// Input that is not valid MessagePack, is nested deeper than 128 levels or goes on after the
+/// value is a syntax error. Valid MessagePack that does not fit the target type, such as a
+/// wrong type or a missing field, is a data error. Neither carries a location, except the
+/// depth and trailing-input errors, which point at the offending byte.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MessagePack;
 
@@ -37,6 +44,39 @@ impl<T: Serialize + ?Sized> Encode<T> for MessagePack {
 
 impl<T: DeserializeOwned> Decode<T> for MessagePack {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        rmp_serde::from_slice(bytes).map_err(|e| data_from(Self::ID, e))
+        if let Some(offset) = depth::too_deep(bytes) {
+            return Err(too_deep_at(Self::ID, bytes, offset));
+        }
+
+        let mut rest = bytes;
+        let mut decoder = rmp_serde::Deserializer::new(&mut rest);
+        decoder.set_max_depth(depth::MAX_DEPTH + 1);
+
+        let value = T::deserialize(&mut decoder).map_err(classify)?;
+
+        reject_trailing(Self::ID, bytes, rest)?;
+
+        Ok(value)
     }
 }
+
+/// The error for a failed decode: input that is not MessagePack is a syntax error, anything
+/// else, serde's own errors included, a data error.
+fn classify(error: DecodeError) -> FormatError {
+    let syntax = match &error {
+        DecodeError::InvalidMarkerRead(_)
+        | DecodeError::InvalidDataRead(_)
+        | DecodeError::Utf8Error(_) => true,
+        DecodeError::TypeMismatch(marker) => marker.to_u8() == RESERVED,
+        _ => false,
+    };
+
+    if syntax {
+        syntax_at(MessagePack::ID, None, error)
+    } else {
+        data_from(MessagePack::ID, error)
+    }
+}
+
+/// The marker MessagePack reserves and never writes.
+const RESERVED: u8 = 0xc1;
