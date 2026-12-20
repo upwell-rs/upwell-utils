@@ -1,6 +1,6 @@
 [package]
 name = "upwell-live"
-version = "0.0.0"
+version = "0.1.0"
 description = "A lock-free hot-reload cell: a read handle and a publisher that never moves the generation backwards."
 readme = "README.md"
 keywords = ["reload", "live", "arc-swap", "hot-reload", "config"]
