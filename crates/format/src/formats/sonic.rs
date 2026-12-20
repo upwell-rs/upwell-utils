@@ -1,8 +1,11 @@
 //! JSON through `sonic-rs`.
 
-// Temporary: the Encode and Decode impls that replace this stub use the crate.
-use crate::{Format, FormatId, IntRange, Limits};
-use sonic_rs as _;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use sonic_rs::error::Category;
+
+use crate::formats::support::{data_from, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON through `sonic-rs`: `.json`, `application/json`.
 ///
@@ -20,3 +23,42 @@ impl Format for SonicJson {
         .with_ints(IntRange::I64OrU64)
         .with_non_finite(false);
 }
+
+impl<T: Serialize + ?Sized> Encode<T> for SonicJson {
+    fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        sonic_rs::to_vec(value).map_err(|e| data_from(Self::ID, e))
+    }
+}
+
+impl<T: DeserializeOwned> Decode<T> for SonicJson {
+    fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        sonic_rs::from_slice(bytes).map_err(|e| match e.classify() {
+            Category::Syntax | Category::Eof => {
+                let location = (e.line() > 0).then(|| locate(bytes, e.line(), e.column()));
+
+                syntax_at(Self::ID, location, e)
+            }
+            // `sonic-rs` splits serde's data errors into `TypeUnmatched` and `NotFound`
+            // (and reports `Io` for stream failures); all of them are data errors here.
+            _ => data_from(Self::ID, e),
+        })
+    }
+}
+
+/// The character location of `sonic-rs`'s 1-based `line` and byte `column`.
+///
+/// `sonic-rs`'s column is the 1-based byte of the character it stopped at, so the
+/// location is the character that byte belongs to. A column of 0 is the start of
+/// the line.
+fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
+    let line_start: usize = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .take(line - 1)
+        .map(<[u8]>::len)
+        .sum();
+
+    Location::of_offset(bytes, line_start + column.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests;
