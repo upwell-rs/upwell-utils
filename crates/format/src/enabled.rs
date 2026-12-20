@@ -22,6 +22,10 @@ macro_rules! enabled_chain {
 }
 
 enabled_chain!(crate::Nil;
+    Step11 = ("xml", crate::formats::Xml),
+    Step10 = ("msgpack", crate::formats::MessagePack),
+    Step9 = ("cbor", crate::formats::Cbor),
+    Step8 = ("form", crate::formats::Form),
     Step7 = ("postcard", crate::formats::Postcard),
     Step6 = ("ron", crate::formats::Ron),
     Step5 = ("yaml", crate::formats::Yaml),
@@ -32,7 +36,7 @@ enabled_chain!(crate::Nil;
 );
 
 /// Every format whose feature is on, in the order `SonicJson`, `Json`, `Json5`, `Toml`, `Yaml`,
-/// `Ron`, `Postcard`, as a [`Cons`](crate::Cons) list ending in [`Nil`](crate::Nil).
+/// `Ron`, `Postcard`, `Form`, `Cbor`, `MessagePack`, `Xml`, as a [`Cons`](crate::Cons) list ending in [`Nil`](crate::Nil).
 ///
 /// With none on, it is `Nil`. An earlier format wins a [`Key`](crate::Key) that a later one
 /// also claims, unless leniency decides: [`find_reader`](crate::FormatSet::find_reader) prefers

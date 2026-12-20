@@ -54,6 +54,11 @@ jobs:
           - { name: sonic-rs, flags: --no-default-features --features sonic-rs }
           - { name: float_roundtrip, flags: --no-default-features --features float_roundtrip }
           - { name: "json,float_roundtrip", flags: "--no-default-features --features json,float_roundtrip" }
+          - { name: form, flags: --no-default-features --features form }
+          - { name: cbor, flags: --no-default-features --features cbor }
+          - { name: msgpack, flags: --no-default-features --features msgpack }
+          - { name: xml, flags: --no-default-features --features xml }
+          - { name: full, flags: --no-default-features --features full }
           - { name: all features, flags: --all-features }
     steps:
       - uses: actions/checkout@v6

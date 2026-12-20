@@ -13,10 +13,16 @@
     )
 ))]
 mod float_sweep;
+#[cfg(feature = "cbor")]
+mod cbor;
+#[cfg(feature = "form")]
+mod form;
 #[cfg(feature = "json")]
 mod json;
 #[cfg(feature = "json5")]
 mod json5;
+#[cfg(feature = "msgpack")]
+mod msgpack;
 #[cfg(feature = "postcard")]
 mod postcard;
 mod pretty;
@@ -26,13 +32,21 @@ mod ron;
 mod sonic;
 #[cfg(feature = "toml")]
 mod toml;
+#[cfg(feature = "xml")]
+mod xml;
 #[cfg(feature = "yaml")]
 mod yaml;
 
+#[cfg(feature = "cbor")]
+pub use cbor::Cbor;
+#[cfg(feature = "form")]
+pub use form::Form;
 #[cfg(feature = "json")]
 pub use json::Json;
 #[cfg(feature = "json5")]
 pub use json5::Json5;
+#[cfg(feature = "msgpack")]
+pub use msgpack::MessagePack;
 #[cfg(feature = "postcard")]
 pub use postcard::Postcard;
 pub use pretty::Pretty;
@@ -42,6 +56,8 @@ pub use ron::Ron;
 pub use sonic::SonicJson;
 #[cfg(feature = "toml")]
 pub use toml::Toml;
+#[cfg(feature = "xml")]
+pub use xml::Xml;
 #[cfg(feature = "yaml")]
 pub use yaml::Yaml;
 
@@ -53,7 +69,11 @@ pub use yaml::Yaml;
     feature = "postcard",
     feature = "json5",
     feature = "ron",
-    feature = "sonic-rs"
+    feature = "sonic-rs",
+    feature = "form",
+    feature = "cbor",
+    feature = "msgpack",
+    feature = "xml"
 ))]
 mod support {
     use crate::{FormatError, FormatId, Location};

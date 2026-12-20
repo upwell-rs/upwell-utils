@@ -27,9 +27,13 @@ Requires Rust 1.88 (`json5` uses let chains).
 | `json5`    | `Json5`    | `json5`    | `json5`, `json` | `application/json5`, `application/json` |
 | `ron`      | `Ron`      | `ron`      | `ron`         | none                     |
 | `sonic-rs` | `SonicJson` | `sonic-json` | `json`      | `application/json`       |
+| `form`     | `Form`     | `form`     | none          | `application/x-www-form-urlencoded` |
+| `cbor`     | `Cbor`     | `cbor`     | `cbor`        | `application/cbor`       |
+| `msgpack`  | `MessagePack` | `msgpack` | `msgpack`   | `application/msgpack`, `application/vnd.msgpack`, `application/x-msgpack` |
+| `xml`      | `Xml`      | `xml`      | `xml`         | `application/xml`, `text/xml` |
 
 The formats are serde formats behind these features, and each format feature implies `serde`. `serde`
-alone turns on no format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
+alone turns on no format, and `full` turns on every format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
 form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
 and `Yaml`.
 
@@ -52,9 +56,9 @@ when no strict JSON format (`SonicJson`, `Json`) is enabled, so JSON5-only synta
 where JSON is expected while a strict format can write it.
 
 `Enabled` is the set of the formats whose feature is on, in the order `SonicJson`, `Json`,
-`Json5`, `Toml`, `Yaml`, `Ron`, `Postcard`, as a `Cons` list ending in `Nil`. With no format
-feature on, it is `Nil`. `SonicJson` comes before `Json`, so turning on `sonic-rs` takes over plain
-JSON in both directions.
+`Json5`, `Toml`, `Yaml`, `Ron`, `Postcard`, `Form`, `Cbor`, `MessagePack`, `Xml`, as a `Cons` list
+ending in `Nil`. With no format feature on, it is `Nil`. `SonicJson` comes before `Json`, so turning
+on `sonic-rs` takes over plain JSON in both directions.
 
 ```rust
 use upwell_format::{Enabled, FormatSet, Key};
