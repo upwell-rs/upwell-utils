@@ -431,10 +431,10 @@ fn a_dotted_table_after_its_own_header_sub_table_is_replaced_at_its_first_dotted
     assert_eq!(value_at(&table, &["t", "a", "q"]), Value::Int(1));
 }
 
-/// The check after every edit tells a value written in its place from one written in another
-/// table, so a misplaced write is refused rather than kept.
+/// `holds` and `lacks`, the checks run after every edit, tell a value at its path from one
+/// written in another table.
 #[test]
-fn the_edited_text_is_checked_to_hold_the_edit_at_its_path() {
+fn holds_tells_a_value_at_its_path_from_one_in_another_table() {
     let parse = |text: &str| toml_edit::Document::parse(text.to_string()).expect("TOML");
     let misplaced = parse("[fruit]\ntexture = 1\n");
     let placed =
