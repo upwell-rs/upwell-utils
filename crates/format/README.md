@@ -287,6 +287,11 @@ The `edit` feature adds the module `edit`, which writes changes back into a docu
 - `Rewrite<F, W = Pretty<F>>` is the document of a format with no layout-keeping editor: it
   decodes the text, applies the edits, and writes it again with the writer `W`, `Pretty<F>` by
   default, losing comments and layout. A format outside the crate names its own writer.
+- `TomlDocument`, `JsonDocument` (for `Json`, `SonicJson` and `Json5`), `YamlDocument` and
+  `RonDocument` are the layout-keeping editors: each keeps comments, key order and layout, and
+  changes only the text of the node an edit names. They need `edit` and their format's feature.
+  `RonDocument` is hand-written, with no editing library. A map set onto a RON table replaces the
+  table's text; the TOML editor merges it key by key instead.
 
 Every editor error is a `FormatError` with the key path, a fixed reason and no source, so it never
 quotes the document. A value a format cannot hold, by its `LIMITS`, is refused before it is

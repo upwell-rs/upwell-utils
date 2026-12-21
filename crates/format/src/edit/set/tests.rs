@@ -91,3 +91,32 @@ mod real_formats {
         assert_eq!(edits.apply::<Toml>(TEXT).expect("the edit applies"), EDITED);
     }
 }
+
+#[cfg(feature = "ron")]
+mod ron_format {
+    use super::EditSet;
+    use crate::edit::Edits;
+    use crate::{FormatSet, Key, Ron};
+
+    const TEXT: &str = "// server settings\n(\n    server: (\n        port: 80,\n    ),\n)\n";
+    const EDITED: &str = "// server settings\n(\n    server: (\n        port: 8080,\n        host: \"example.org\",\n    ),\n)\n";
+
+    #[test]
+    fn a_set_edits_a_ron_document_found_by_extension() {
+        let mut edits = Edits::new();
+
+        edits
+            .set(&["server", "port"], &8080)
+            .expect("an integer is a value")
+            .set(&["server", "host"], "example.org")
+            .expect("a string is a value");
+
+        let index = Ron::find_writer(Key::Extension("ron"));
+
+        assert_eq!(index, Some(0));
+        assert_eq!(
+            Ron::edit(0, TEXT, &edits).expect("the edit applies"),
+            EDITED
+        );
+    }
+}

@@ -1,0 +1,228 @@
+//! The RON document open for editing, and what it shares between setting and removing: walking
+//! a path through the document's tables and naming what stops the walk.
+
+use super::lex::{LexError, lex};
+use super::locate::{Malformed, Node, Structure, Table, Value as Located};
+use super::read::{holds, lacks, read};
+use super::splice::{Layout, Splices};
+use super::{remove, set};
+use crate::edit::check::{check_at, not_a_map, root_replaced, shape};
+use crate::edit::{Document, Edit, Value};
+use crate::{Format, FormatError, Location, Ron};
+
+/// The reason for a RON text the editor cannot parse.
+const SYNTAX: &str = "the text is not valid RON";
+
+/// The reason for a document attribute the editor does not read.
+const ATTRIBUTE: &str = "unsupported document attribute";
+
+/// The reason for a path through a number range, which RON reads as a table.
+const RANGE: &str = "a number range is not edited in place";
+
+/// The reason for a document whose structure the editor cannot read.
+const UNREADABLE: &str = "the RON editor cannot read the document's structure";
+
+/// The reason for a key that no struct field can have.
+pub(super) const NOT_A_FIELD: &str = "the key is not a RON field name";
+
+/// The reason for a value RON cannot write.
+pub(super) const UNWRITABLE: &str = "the RON writer cannot write the value";
+
+/// The reason for an edit whose text does not read as the edit.
+const UNVERIFIED: &str = "the edit cannot be written into the document";
+
+impl Edit for Ron {
+    type Document = RonDocument;
+
+    fn open(text: &str) -> Result<RonDocument, FormatError> {
+        RonDocument::open(text)
+    }
+}
+
+/// A RON document open for editing, as [`Ron`]'s [`Edit`] opens it.
+///
+/// Setting a value replaces only that value's text, and a new key goes after the last entry of
+/// its table, indented and separated like its siblings: as `field: value` in a struct and as
+/// `"key": value` in a map. Removing a key deletes its entry and separator. New values are
+/// written as `ron` writes them pretty-printed, so a new table is a map, and a null is `None`. A
+/// value set to what it already holds keeps its text, comparing floats by their bits.
+///
+/// A map set onto an existing table replaces the table's text; it is not merged key by key.
+///
+/// A path through a number range, which RON reads as a table of `start` and `end`, is a `Data`
+/// error: the editor does not rewrite one in place.
+///
+/// Every edit is checked once written: the edited text must read as RON and hold the new value
+/// at the edited path, or no node there after a removal. An edit that fails the check is refused
+/// and the document stays as it was.
+///
+/// It has no `Debug`: its text holds the file's values.
+pub struct RonDocument {
+    text: String,
+}
+
+impl RonDocument {
+    /// Opens `text`. A text with no value (empty, or only comments and `#![…]` attributes) is a
+    /// new, empty document, which keeps that text above the value it gains.
+    fn open(text: &str) -> Result<Self, FormatError> {
+        let tokens = match lex(text) {
+            Ok(tokens) => tokens,
+            Err(LexError { offset, reason }) => {
+                parse(text)?;
+
+                return Err(syntax(text, offset, reason));
+            }
+        };
+        let root = Structure::new(text, &tokens).root();
+
+        if !matches!(root, Ok(None)) {
+            parse(text)?;
+        }
+
+        if root.is_err() {
+            return Err(syntax(text, 0, ATTRIBUTE));
+        }
+
+        Ok(Self {
+            text: text.to_string(),
+        })
+    }
+
+    /// Plans an edit at `path` against the current text with `plan`, applies it, and keeps the
+    /// edited text when it reads as RON and `made` accepts what it reads. `plan` returns `None`
+    /// when there is nothing to change.
+    fn edit(
+        &mut self,
+        path: &[&str],
+        plan: impl FnOnce(Walk<'_>) -> Result<Option<Splices>, FormatError>,
+        made: impl FnOnce(&Value) -> bool,
+    ) -> Result<bool, FormatError> {
+        let tokens = lex(&self.text).map_err(|_| unreadable(path))?;
+        let walk = Walk {
+            structure: Structure::new(&self.text, &tokens),
+            layout: Layout { text: &self.text },
+            path,
+        };
+        let Some(splices) = plan(walk)? else {
+            return Ok(false);
+        };
+        let mut edited = self.text.clone();
+
+        splices.apply(&mut edited);
+
+        read(&edited)
+            .ok()
+            .filter(made)
+            .ok_or_else(|| shape(Ron::ID, path, UNVERIFIED))?;
+
+        self.text = edited;
+
+        Ok(true)
+    }
+}
+
+impl Document for RonDocument {
+    fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
+        check_at(Ron::ID, Ron::LIMITS, path, value)?;
+
+        if path.is_empty() {
+            return Err(root_replaced(Ron::ID));
+        }
+
+        self.edit(
+            path,
+            |walk| set::plan(&walk, value).map(Some),
+            |document| holds(document, path, value),
+        )
+        .map(drop)
+    }
+
+    fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
+        if path.is_empty() {
+            return Err(root_replaced(Ron::ID));
+        }
+
+        self.edit(path, remove::plan, |document| lacks(document, path))
+    }
+
+    fn finish(self) -> Result<String, FormatError> {
+        Ok(self.text)
+    }
+}
+
+/// An edit at `path` being planned against the document's current text.
+pub(super) struct Walk<'a> {
+    pub(super) structure: Structure<'a>,
+    pub(super) layout: Layout<'a>,
+    pub(super) path: &'a [&'a str],
+}
+
+impl Walk<'_> {
+    /// The document's value, or `None` when it has none yet.
+    pub(super) fn root(&self) -> Result<Option<Located>, FormatError> {
+        self.structure
+            .root()
+            .map_err(|Malformed| unreadable(self.path))
+    }
+
+    /// What `value` is.
+    pub(super) fn node(&self, value: Located) -> Result<Node, FormatError> {
+        self.structure
+            .node(value)
+            .map_err(|Malformed| unreadable(self.path))
+    }
+
+    /// The table `value` is, or `None` when it is not a table. A number range is a `Data` error.
+    pub(super) fn table(&self, value: Located) -> Result<Option<Table>, FormatError> {
+        match self.node(value)? {
+            Node::Table(table) => Ok(Some(table)),
+            Node::Range => Err(self.shape(RANGE)),
+            Node::Other => Ok(None),
+        }
+    }
+
+    /// A `Data` error for the path, with a fixed `reason`.
+    pub(super) fn shape(&self, reason: &'static str) -> FormatError {
+        shape(Ron::ID, self.path, reason)
+    }
+
+    /// The error for a path that crosses a node that is not a table.
+    pub(super) fn not_a_table(&self) -> FormatError {
+        not_a_map(Ron::ID, self.path)
+    }
+
+    /// Whether the document already holds `value` at the path.
+    pub(super) fn holds(&self, value: &Value) -> bool {
+        read(self.layout.text)
+            .ok()
+            .is_some_and(|document| holds(&document, self.path, value))
+    }
+}
+
+/// The text no longer reads as the RON the editor understands: a gap in the editor, since
+/// [`RonDocument::open`] checked it.
+fn unreadable(path: &[&str]) -> FormatError {
+    shape(Ron::ID, path, UNREADABLE)
+}
+
+/// Checks that `text` reads as RON.
+fn parse(text: &str) -> Result<(), FormatError> {
+    match read(text) {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            let syntax = FormatError::syntax(Ron::ID).with_reason(SYNTAX);
+
+            match Location::new(error.span.start.line, error.span.start.col) {
+                Some(location) => Err(syntax.with_location(location)),
+                None => Err(syntax),
+            }
+        }
+    }
+}
+
+/// A syntax error of RON at byte `offset` of `text`, with a fixed `reason`.
+fn syntax(text: &str, offset: usize, reason: &'static str) -> FormatError {
+    FormatError::syntax(Ron::ID)
+        .with_location(Location::of_offset(text.as_bytes(), offset))
+        .with_reason(reason)
+}
