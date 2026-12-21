@@ -13,19 +13,20 @@ them (`cargo bench --no-run`) and never gates on timings.
 
 ## What is measured
 
-- `formats`: per format a group with `decode_small`, `decode_large`, `encode_small` and
+- `codecs::<format>`: per format a group with `decode_small`, `decode_large`, `encode_small` and
   `encode_large`. The small document is a handful of fields, the large one a nested config with
   a list of 300 users. `Form` holds flat documents only, so it gets a flat struct and a map of
   300 strings. `Xml` and the other formats use the typed documents.
-- `pretty_*` groups: `Pretty<F>` encode, for the formats it applies to.
-- `json_family`: `Json`, `SonicJson` and `Json5` decoding the same plain JSON.
-- `json5_syntax`: `Json5` decoding JSON5-only syntax (comments, unquoted keys, single quotes,
+- `pretty::pretty_*` groups: `Pretty<F>` encode, for the formats it applies to.
+- `families::json_family`: `Json`, `SonicJson` and `Json5` decoding the same plain JSON
+  (`decode_small` and `decode_large`, one line per format). No direct twins.
+- `families::json5_syntax`: `Json5` decoding JSON5-only syntax (comments, unquoted keys, single quotes,
   trailing commas, hex).
-- `negotiate`: a typical browser `Accept` header, a long one and no header.
+- `negotiate` (its own bench target, no twins): a typical browser `Accept` header, a long one and no header.
 
 ## The overhead pairs
 
-Every bench has a `_direct` twin that does the same work straight on the crate the format wraps
+Every bench in `codecs::*`, `pretty::*` and `families::json5_syntax` has a `_direct` twin that does the same work straight on the crate the format wraps
 (`serde_json`, `sonic-rs`, `json5`, `toml`, `serde_yaml_ng`, `ron`, `postcard`,
 `serde_urlencoded`, `ciborium`, `rmp-serde`, `quick-xml`), with the call upwell-format makes
 inside. Read `decode_large` against `decode_large_direct`: the difference is what upwell-format

@@ -1,4 +1,4 @@
-//! Benchmarks for `negotiate`: a typical browser `Accept` header and a long one.
+//! Benchmarks for `negotiate`: a typical browser `Accept` header, a long one and no header.
 
 use std::hint::black_box;
 
@@ -30,6 +30,7 @@ fn long_accept() -> String {
 
     parts.push("application/cbor;q=0.95".to_owned());
     parts.push("*/*;q=0.1".to_owned());
+
     parts.join(", ")
 }
 

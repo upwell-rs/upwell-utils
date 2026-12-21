@@ -16,6 +16,7 @@ pub struct Small {
     pub tags: Vec<String>,
 }
 
+/// TLS settings of the [`Server`].
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 pub struct Tls {
     pub enabled: bool,
@@ -23,6 +24,7 @@ pub struct Tls {
     pub key: String,
 }
 
+/// The server table of [`Large`].
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 pub struct Server {
     pub host: String,
@@ -30,6 +32,7 @@ pub struct Server {
     pub tls: Tls,
 }
 
+/// The rate limits table of [`Large`].
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 pub struct Limits {
     pub requests: u32,
@@ -37,6 +40,7 @@ pub struct Limits {
     pub timeout: f64,
 }
 
+/// One entry of the user list in [`Large`].
 #[derive(Serialize, Deserialize, PartialEq, Debug)]
 pub struct User {
     pub id: u32,
@@ -71,8 +75,10 @@ pub struct Flat {
 /// A large flat document: 300 string entries.
 pub type FlatLarge = BTreeMap<String, String>;
 
+/// How many users and flat entries the large documents hold.
 pub const USERS: u32 = 300;
 
+/// The small document.
 pub fn small() -> Small {
     Small {
         name: "upwell".to_owned(),
@@ -83,6 +89,7 @@ pub fn small() -> Small {
     }
 }
 
+/// The large document.
 pub fn large() -> Large {
     Large {
         name: "upwell-cluster".to_owned(),
@@ -116,6 +123,7 @@ fn user(id: u32) -> User {
     }
 }
 
+/// The flat document `Form` holds.
 pub fn flat() -> Flat {
     Flat {
         name: "upwell".to_owned(),
@@ -127,6 +135,7 @@ pub fn flat() -> Flat {
     }
 }
 
+/// The large flat document: 300 string entries.
 pub fn flat_large() -> FlatLarge {
     (0..USERS)
         .map(|id| (format!("key-{id:03}"), format!("value {id} & more")))

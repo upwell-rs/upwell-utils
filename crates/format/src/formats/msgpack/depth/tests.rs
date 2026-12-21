@@ -1,4 +1,4 @@
-use super::{MAX_DEPTH, too_deep};
+use super::{DECODER_DEPTH, MAX_DEPTH, too_deep};
 
 /// `levels` nested one-element arrays around the integer 1.
 fn nested_arrays(levels: usize) -> Vec<u8> {
@@ -176,4 +176,9 @@ fn depth_leaves_truncated_and_reserved_input_to_the_decoder() {
     assert_eq!(too_deep(&[0x91, 0xc1]), None);
     assert_eq!(too_deep(&[0xc6, 0xff, 0xff, 0xff, 0xff, 0x91]), None);
     assert_eq!(too_deep(&[0xdd, 0xff, 0xff, 0xff, 0xff, 0x01]), None);
+}
+
+#[test]
+fn decoder_depth_matches_the_bench_twin() {
+    assert_eq!(DECODER_DEPTH, 130);
 }
