@@ -1,11 +1,12 @@
 //! The RON document open for editing, and what it shares between setting and removing: walking
 //! a path through the document's tables and naming what stops the walk.
 
+use super::form::{Form, Written, write};
 use super::lex::{LexError, lex};
 use super::locate::{Malformed, Node, Structure, Table, Value as Located};
 use super::read::{holds, lacks, read};
+use super::set::Expected;
 use super::splice::{Layout, Splices};
-use super::write::render;
 use super::{remove, set};
 use crate::edit::check::{not_a_map, shape, split_checked, split_key};
 use crate::edit::{Document, Edit, Value};
@@ -33,7 +34,7 @@ pub(super) const NOT_A_FIELD: &str = "the key is not a RON field name";
 pub(super) const KEY_TYPE: &str = "the key cannot be written in the type of the map's other keys";
 
 /// The reason for a value RON cannot write.
-const UNWRITABLE: &str = "the RON writer cannot write the value";
+pub(super) const UNWRITABLE: &str = "the RON writer cannot write the value";
 
 /// The reason for an edit whose text does not read as the edit.
 const UNVERIFIED: &str = "the edit cannot be written into the document";
@@ -55,9 +56,17 @@ impl Edit for Ron {
 /// more of that type, and a key that type cannot hold is a `Data` error. A map key naming a unit
 /// variant is a path segment by that name; a document with a map key that is not a string, a
 /// scalar or a unit variant name does not open. Removing a key deletes its entry and separator.
-/// New values are written as `ron` writes them pretty-printed, so a new table is a map, and a
-/// null is `None`. A value set to what it already holds keeps its text, comparing floats by
-/// their bits.
+/// A value set to what it already holds keeps its text, comparing floats by their bits.
+///
+/// Values are written so that what read the file as its types reads them too. A value replacing
+/// another is written in the old one's form: inside its `Some(…)`, as `Some(…)` over `None`, as
+/// a bare (or `r#`) name over a unit variant, as a character over a character, and as a struct
+/// of the same name over a struct, its fields like the fields they replace. A new value is
+/// written like its siblings when they are all alike in a map or a list (`Some(Slow)` beside
+/// `Some(Fast)`, say), or all bare unit variants in a struct. Otherwise it is written as `ron`
+/// writes it pretty-printed, with a null as `None`, except that a table in a struct is an
+/// anonymous struct, `(field: …)`, as are the tables inside it; a table with a key no field can
+/// have, even raw, is a map. A new document's table is a map.
 ///
 /// A map set onto an existing table replaces the table's text; it is not merged key by key.
 ///
@@ -161,8 +170,8 @@ impl Document for RonDocument {
 
 /// What the edited text must read as at the edited path.
 enum Outcome<'v> {
-    /// The value, as `ron` reads the text the edit wrote.
-    Holds(&'v Value),
+    /// The value, as `ron` reads the text the edit wrote, at the path's first keys.
+    Holds(Expected<'v>),
     /// No node.
     Lacks,
 }
@@ -171,7 +180,9 @@ impl Outcome<'_> {
     /// Whether `document`, the edited text as read, shows the outcome at `path`.
     fn made(&self, document: &Value, path: &[&str]) -> bool {
         match self {
-            Self::Holds(value) => holds(document, path, value),
+            Self::Holds(Expected { depth, reads }) => path
+                .get(..*depth)
+                .is_some_and(|keys| holds(document, keys, reads)),
             Self::Lacks => lacks(document, path),
         }
     }
@@ -224,11 +235,19 @@ impl Walk<'_> {
         result.map_err(|Malformed| self.unreadable())
     }
 
-    /// `value` as `ron` writes it, laid out at `indent`.
-    pub(super) fn render(&self, value: &Value, indent: &str) -> Result<String, FormatError> {
-        let rendered = render(value).ok_or_else(|| self.shape(UNWRITABLE))?;
+    /// `value` written in `form`, laid out at `indent`.
+    pub(super) fn write<'v>(
+        &self,
+        value: &'v Value,
+        form: Form,
+        indent: &str,
+    ) -> Result<Written<'v>, FormatError> {
+        let written = write(self, value, form)?;
 
-        Ok(self.layout.indented(&rendered, indent))
+        Ok(Written {
+            text: self.layout.indented(&written.text, indent),
+            reads: written.reads,
+        })
     }
 
     /// Whether the document already holds `value` at the path.
@@ -245,17 +264,23 @@ fn unreadable(path: &[&str]) -> FormatError {
     shape(Ron::ID, path, UNREADABLE)
 }
 
-/// Checks that `text` reads as the tree the editor checks edits against: a syntax error when it
-/// is not RON, and a `Data` error when it is RON with a map key no path can name.
+/// Checks that `text` reads as the tree the editor checks edits against: a syntax error where
+/// `ron` finds it in `text` when it is not RON, and a `Data` error when it is RON with a map
+/// key no path can name.
 fn parse(text: &str) -> Result<(), FormatError> {
-    read(text).map(drop).map_err(|error| {
-        let (failure, reason) = match ron::from_str::<ron::Value>(text) {
-            Ok(_) => (FormatError::data(Ron::ID), MAP_KEY),
-            Err(_) => (FormatError::syntax(Ron::ID), SYNTAX),
-        };
+    let Err(unread) = read(text) else {
+        return Ok(());
+    };
+    let error = match ron::from_str::<ron::Value>(text) {
+        Ok(_) => FormatError::data(Ron::ID)
+            .with_reason(MAP_KEY)
+            .located(Ron::location(&unread)),
+        Err(error) => FormatError::syntax(Ron::ID)
+            .with_reason(SYNTAX)
+            .located(Ron::location(&error)),
+    };
 
-        failure.with_reason(reason).located(Ron::location(&error))
-    })
+    Err(error)
 }
 
 /// A syntax error of RON at byte `offset` of `text`, with a fixed `reason`.

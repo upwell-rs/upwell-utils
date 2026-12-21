@@ -103,14 +103,14 @@ fn a_new_entry_on_one_line_stays_on_it() {
 }
 
 #[test]
-fn a_new_table_is_written_as_a_map_at_its_entrys_indentation() {
+fn a_new_table_in_a_struct_is_a_struct_at_its_entrys_indentation() {
     let written = set(FILE, "server.logging.level", string("debug"));
 
     assert_eq!(
         written,
         FILE.replace(
             "port: 8080,\n",
-            "port: 8080,\n        logging: {\n            \"level\": \"debug\",\n        },\n"
+            "port: 8080,\n        logging: (\n            level: \"debug\",\n        ),\n"
         )
     );
 }
@@ -123,7 +123,7 @@ fn a_replaced_table_is_indented_like_the_value_it_replaces() {
         written,
         FILE.replace(
             "(\n        host: \"localhost\",\n        port: 8080,\n    )",
-            "{\n        \"port\": 1,\n    }"
+            "(\n        port: 1,\n    )"
         )
     );
 }
@@ -238,7 +238,7 @@ fn crlf_lines_stay_crlf() {
 
     assert_eq!(
         set(text, "b", map(vec![("c", int(2))])),
-        "(\r\n    a: 1,\r\n    b: {\r\n        \"c\": 2,\r\n    },\r\n)\r\n"
+        "(\r\n    a: 1,\r\n    b: (\r\n        c: 2,\r\n    ),\r\n)\r\n"
     );
 }
 

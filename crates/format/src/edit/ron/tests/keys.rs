@@ -182,5 +182,5 @@ fn an_error_after_a_unit_variant_key_is_located_in_the_text_as_written() {
 fn a_unit_variant_as_a_value_is_not_a_key() {
     let written = applied::<Ron>("{\"a\": Fast}", &[Op::Set("b", string("Slow"))]);
 
-    assert_eq!(written, "{\"a\": Fast, \"b\": \"Slow\"}");
+    assert_eq!(written, "{\"a\": Fast, \"b\": Slow}");
 }

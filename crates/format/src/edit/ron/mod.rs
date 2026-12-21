@@ -3,6 +3,7 @@
 //! untouched byte.
 
 mod document;
+mod form;
 mod key;
 mod lex;
 mod locate;
@@ -11,6 +12,7 @@ mod read;
 mod remove;
 mod replace;
 mod set;
+mod shape;
 mod splice;
 mod write;
 

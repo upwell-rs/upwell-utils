@@ -200,6 +200,45 @@ impl<'a> Structure<'a> {
         (inner < end && only && close.after(1) == value.end).then_some(Value { first: inner, end })
     }
 
+    /// The identifier `value` starts with, such as a struct's name, or `None` when it starts
+    /// with something else.
+    pub(super) fn name(&self, value: Value) -> Option<&'a str> {
+        let token = self.tokens_of(value).ok()?.first()?;
+
+        (token.kind == Kind::Ident)
+            .then(|| self.text.get(token.span()))
+            .flatten()
+    }
+
+    /// The items of `value` when it is a `[…]` sequence.
+    pub(super) fn items(&self, value: Value) -> Option<Vec<Value>> {
+        let first = value.first;
+
+        if !self.is(first, Kind::Open, "[") {
+            return None;
+        }
+
+        let close = self.closing(first).ok()?;
+        let mut items = Vec::new();
+        let mut at = first.after(1);
+
+        while at < close {
+            let end = self.value_end(at);
+
+            if end == at {
+                return None;
+            }
+
+            items.push(Value { first: at, end });
+            at = match self.kind(end) {
+                Some(Kind::Comma) => end.after(1),
+                _ => end,
+            };
+        }
+
+        (close.after(1) == value.end).then_some(items)
+    }
+
     /// The tokens of `value`.
     fn tokens_of(&self, value: Value) -> Result<&'a [Token], Malformed> {
         self.tokens

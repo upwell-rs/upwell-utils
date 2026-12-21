@@ -48,7 +48,7 @@ pub(super) fn key(style: Style, name: &str, siblings: &[&str]) -> Result<String,
 }
 
 /// `name` as a field identifier.
-fn field(name: &str) -> Option<String> {
+pub(super) fn field(name: &str) -> Option<String> {
     if is_ident(name) {
         Some(name.to_string())
     } else if is_raw_ident(name) {
@@ -59,7 +59,7 @@ fn field(name: &str) -> Option<String> {
 }
 
 /// `name` as a key of a map whose keys are written as `siblings`.
-fn map_key(name: &str, siblings: &[&str]) -> Option<String> {
+pub(super) fn map_key(name: &str, siblings: &[&str]) -> Option<String> {
     let mut types = siblings.iter().map(|sibling| key_type(sibling));
     let shared = match types.next() {
         Some(Some(first)) if types.all(|other| other == Some(first)) => first,
