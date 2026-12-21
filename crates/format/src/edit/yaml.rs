@@ -15,6 +15,9 @@ use crate::{Format, FormatError, Location, Yaml};
 /// The reason for a YAML text the editor cannot parse.
 const SYNTAX: &str = "the text is not valid YAML";
 
+/// The reason for a file of more than one document.
+const MULTIPLE_DOCUMENTS: &str = "the YAML editor edits a file with one document";
+
 /// The reason for a value the YAML writer cannot write.
 const UNWRITABLE: &str = "the YAML writer cannot write the value";
 
@@ -40,6 +43,8 @@ const ANCHORED_VALUE: &str = "the value holds an anchor an alias may read";
 /// replaces only its value and keeps its comment. A new key goes at the end of its mapping,
 /// indented like its siblings. A removed key takes its own line and comment with it.
 ///
+/// A file of more than one document is refused with a `Data` error when it opens.
+///
 /// An edit never changes what an alias reads. A path that runs through an alias or a tagged
 /// node, or through or onto a node that holds an anchor, is a `Data` error instead.
 pub struct YamlDocument {
@@ -54,6 +59,11 @@ impl Edit for Yaml {
 
     fn open(text: &str) -> Result<YamlDocument, FormatError> {
         let file = yaml_edit::YamlFile::from_str(text).map_err(|error| syntax_error(&error))?;
+
+        if file.documents().nth(1).is_some() {
+            return Err(FormatError::data(Yaml::ID).with_reason(MULTIPLE_DOCUMENTS));
+        }
+
         let document = file.ensure_document();
 
         Ok(YamlDocument { file, document })

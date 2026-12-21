@@ -248,3 +248,16 @@ fn a_comment_or_directive_outside_the_document_is_kept() {
         "%YAML 1.2\n---\na: 1\nb: 2\n"
     );
 }
+
+#[test]
+fn a_file_with_more_than_one_document_is_refused() {
+    let Err(error) = Yaml::open("a: 1\n---\nb: 2\n") else {
+        panic!("two documents are refused");
+    };
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+    assert_eq!(
+        error.reason(),
+        Some("the YAML editor edits a file with one document")
+    );
+}
