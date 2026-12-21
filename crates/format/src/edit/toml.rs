@@ -63,6 +63,7 @@ impl Document for TomlDocument {
             return Err(root_replaced(Toml::ID));
         };
         let failed = |fault: Fault| fault.into_error(Toml::ID, path);
+        let kept = Kept::plan(self.document.as_table(), path, Some(value));
         let mut container = Container::Table(self.document.as_table_mut());
 
         for (depth, segment) in parents.iter().enumerate() {
@@ -77,14 +78,20 @@ impl Document for TomlDocument {
                 .ok_or_else(|| not_a_map(Toml::ID, path))?;
         }
 
-        container.set(last, value).map_err(failed)
+        container.set(last, value).map_err(failed)?;
+
+        if let Some(kept) = kept {
+            kept.put_back(&mut self.document);
+        }
+
+        Ok(())
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
         let Some((last, parents)) = path.split_last() else {
             return Err(root_replaced(Toml::ID));
         };
-        let kept = Kept::plan(self.document.as_table(), path);
+        let kept = Kept::plan(self.document.as_table(), path, None);
         let mut container = Container::Table(self.document.as_table_mut());
 
         for segment in parents {
@@ -262,150 +269,220 @@ fn remove_from_inline(table: &mut InlineTable, key: &str) -> bool {
 /// of tables.
 type Step = (String, Option<usize>);
 
-/// Where comments go that a removal must keep.
-enum Anchor {
-    /// Above the key (`.1`) of a key-value entry of the table at `.0`.
-    Key(Vec<Step>, String),
-    /// Above the header of the table at the path.
+/// A line of the document that comments can go above.
+#[derive(Clone, PartialEq, Eq)]
+enum Entry {
+    /// The header of the table at the path.
     Header(Vec<Step>),
-    /// At the end of the document.
-    End,
+    /// The key-value entry with key `.1` of the table at `.0`.
+    Key(Vec<Step>, String),
 }
 
-/// The comments above a blank line before a removed entry, which belong to what precedes it, and
-/// the next entry of the document, which they go above once the entry is gone.
-struct Kept {
+impl Entry {
+    /// Whether this is the line of the node at `path` or a line inside it.
+    fn under(&self, path: &[&str]) -> bool {
+        let (steps, key) = match self {
+            Self::Header(steps) => (steps, None),
+            Self::Key(steps, key) => (steps, Some(key.as_str())),
+        };
+        let keys: Vec<&str> = steps
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .chain(key)
+            .collect();
+
+        keys.starts_with(path)
+    }
+}
+
+/// The headers and key-value entries of `root` in the order the document writes them, each with
+/// the text written above it and whether it is a dotted key. `toml_edit` writes the entries of a
+/// dotted table together, so a dotted key may be written away from where the text had it.
+fn entries(root: &Table) -> Vec<(Entry, &str, bool)> {
+    let mut entries = Vec::new();
+
+    for (steps, table) in headers(root) {
+        if !steps.is_empty() {
+            entries.push((
+                Entry::Header(steps.clone()),
+                text(table.decor().prefix()),
+                false,
+            ));
+        }
+
+        for (keys, _) in table.get_values() {
+            let Some((key, tables)) = keys.split_last() else {
+                continue;
+            };
+            let mut at = steps.clone();
+
+            at.extend(tables.iter().map(|table| (table.get().to_string(), None)));
+            entries.push((
+                Entry::Key(at, key.get().to_string()),
+                text(key.leaf_decor().prefix()),
+                !tables.is_empty(),
+            ));
+        }
+    }
+
+    entries
+}
+
+/// The text of `raw`, empty when it has none.
+fn text(raw: Option<&RawString>) -> &str {
+    raw.and_then(RawString::as_str).unwrap_or("")
+}
+
+/// Which of the headers below a replaced table or array of tables its replacement writes in
+/// their place, keeping their comments. A replacement writes its own key-value entries where the
+/// old ones were.
+enum Reuse {
+    /// None: the node is removed.
+    Nothing,
+    /// The header of the replaced table itself.
+    Own,
+    /// The headers of the first this many tables of the replaced array of tables.
+    Tables(usize),
+    /// The first header the document writes, whose comments go above the new entry.
+    First,
+}
+
+impl Reuse {
+    /// What `replacement` reuses when it sets `old` to `value`.
+    fn of(old: &Item, value: &Value) -> Self {
+        match (old, value) {
+            (Item::Table(_), Value::Map(_)) => Self::Own,
+            (Item::ArrayOfTables(_), Value::Seq(items)) if is_tables(items) => {
+                Self::Tables(items.len())
+            }
+            _ => Self::First,
+        }
+    }
+
+    /// Whether `entry`, of the node at `path`, stays; `first` when it is the first header the
+    /// node writes.
+    fn keeps(&self, entry: &Entry, path: &[&str], first: bool) -> bool {
+        match (self, entry) {
+            (Self::Nothing, _) => false,
+            (_, Entry::Key(..)) => true,
+            (Self::Own, Entry::Header(steps)) => steps.len() == path.len(),
+            (Self::Tables(count), Entry::Header(steps)) => {
+                steps.len() == path.len()
+                    && steps
+                        .last()
+                        .and_then(|(_, index)| *index)
+                        .is_some_and(|index| index < *count)
+            }
+            (Self::First, Entry::Header(_)) => first,
+        }
+    }
+}
+
+/// Comments that an edit taking entries away keeps: above each run of entries it takes away, the
+/// comments above a blank line, which belong to the entry before the run. Above a dotted key, which
+/// may come from anywhere in its table, they are kept even inside a run.
+struct Kept(Vec<Moved>);
+
+/// Comments that go below the entry `after` (`None`: the start of the document) once the edit
+/// is done, or above `before` (`None`: the end) when `after` is gone too.
+struct Moved {
     comments: String,
-    anchor: Anchor,
+    after: Option<Entry>,
+    before: Option<Entry>,
 }
 
 impl Kept {
-    /// What removing `path` from the table `root` keeps, or `None` when it keeps no comment.
-    fn plan(root: &Table, path: &[&str]) -> Option<Self> {
+    /// What removing `path` from the table `root` (`value` is `None`), or setting it to `value`,
+    /// keeps, or `None` when it keeps no comment.
+    fn plan(root: &Table, path: &[&str], value: Option<&Value>) -> Option<Self> {
         let (last, parents) = path.split_last()?;
         let mut table = root;
-        let mut shown = (root, 0);
 
-        for (depth, segment) in parents.iter().enumerate() {
+        for segment in parents {
             table = table.get(segment)?.as_table()?;
-
-            if !table.is_dotted() {
-                shown = (table, depth + 1);
-            }
         }
 
-        let headers = headers(root);
-        let (prefix, anchor) = match table.get(last)? {
-            Item::Table(removed) if !removed.is_dotted() => header_place(&headers, path)?,
-            Item::ArrayOfTables(_) => header_place(&headers, path)?,
-            _ => value_place(&headers, shown.0, path.split_at(shown.1))?,
+        let old = table.get(last)?;
+        let reuse = match value {
+            None => Reuse::Nothing,
+            Some(_) if old.is_value() => return None,
+            Some(value) => Reuse::of(old, value),
         };
-        let comments = detached_comments(prefix.and_then(RawString::as_str).unwrap_or(""));
+        let entries = entries(root);
+        let first = entries
+            .iter()
+            .position(|(entry, ..)| matches!(entry, Entry::Header(_)) && entry.under(path));
+        let gone: Vec<bool> = entries
+            .iter()
+            .enumerate()
+            .map(|(at, (entry, ..))| {
+                entry.under(path) && !reuse.keeps(entry, path, first == Some(at))
+            })
+            .collect();
+        let moved: Vec<Moved> = (0..entries.len())
+            .filter(|&at| gone[at] && (at == 0 || !gone[at - 1] || entries[at].2))
+            .filter_map(|at| {
+                let comments = detached_comments(entries[at].1);
 
-        comments
-            .lines()
-            .any(|line| !line.trim().is_empty())
-            .then_some(Self { comments, anchor })
+                comments
+                    .lines()
+                    .any(|line| !line.trim().is_empty())
+                    .then(|| Moved {
+                        comments,
+                        after: at.checked_sub(1).map(|before| entries[before].0.clone()),
+                        before: (at..entries.len())
+                            .find(|&next| !gone[next])
+                            .map(|next| entries[next].0.clone()),
+                    })
+            })
+            .collect();
+
+        (!moved.is_empty()).then_some(Self(moved))
     }
 
-    /// Puts the comments above their anchor, in place of the blank lines that began it.
+    /// Puts the comments in the edited `document`, each run's above the entry that now follows
+    /// the one before the run, in place of the blank lines that began it.
     fn put_back(self, document: &mut DocumentMut) {
-        let root = document.as_table_mut();
+        let now: Vec<Entry> = entries(document.as_table())
+            .into_iter()
+            .map(|(entry, ..)| entry)
+            .collect();
 
-        match self.anchor {
-            Anchor::Key(steps, key) => {
-                if let Some(mut key) = table_at_mut(root, &steps).and_then(|t| t.key_mut(&key)) {
-                    prepend(key.leaf_decor_mut(), &self.comments);
-                }
-            }
-            Anchor::Header(steps) => {
-                if let Some(table) = table_at_mut(root, &steps) {
-                    prepend(table.decor_mut(), &self.comments);
-                }
-            }
-            Anchor::End => {
-                let trailing = document.trailing().as_str().unwrap_or("");
-                let joined = joined(&self.comments, trailing);
+        for moved in self.0.into_iter().rev() {
+            let target = match &moved.after {
+                None => now.first(),
+                Some(after) => match now.iter().position(|entry| entry == after) {
+                    Some(at) => now.get(at + 1),
+                    None => moved.before.as_ref().filter(|before| now.contains(before)),
+                },
+            };
 
-                document.set_trailing(joined);
-            }
+            put_above(document, target, &moved.comments);
         }
     }
 }
 
-/// The prefix of the first header that removing the table or array of tables at `path` takes
-/// away, and the header after it that stays.
-fn header_place<'t>(
-    headers: &[(Vec<Step>, &'t Table)],
-    path: &[&str],
-) -> Option<(Option<&'t RawString>, Anchor)> {
-    let first = headers.iter().position(|(steps, _)| under(steps, path))?;
-    let anchor = after(&headers[first..], |steps| under(steps, path));
+/// Puts `comments` above `target`, or at the end of `document` when it is `None`.
+fn put_above(document: &mut DocumentMut, target: Option<&Entry>, comments: &str) {
+    let root = document.as_table_mut();
 
-    Some((headers[first].1.decor().prefix(), anchor))
-}
-
-/// The prefix of the first key-value entry that removing `removed` from the table `shown`, at
-/// `shown_at`, takes away, and the entry after it that stays.
-fn value_place<'t>(
-    headers: &[(Vec<Step>, &'t Table)],
-    shown: &'t Table,
-    (shown_at, removed): (&[&str], &[&str]),
-) -> Option<(Option<&'t RawString>, Anchor)> {
-    let values: Vec<_> = shown
-        .get_values()
-        .into_iter()
-        .map(|(keys, _)| keys)
-        .collect();
-    let under = |keys: &Vec<&Key>| {
-        keys.len() >= removed.len() && keys.iter().zip(removed).all(|(k, s)| k.get() == *s)
-    };
-    let first = values.iter().position(under)?;
-    let anchor = match values[first..].iter().find(|keys| !under(keys)) {
-        Some(keys) => {
-            let (key, tables) = keys.split_last()?;
-            let steps = shown_at
-                .iter()
-                .copied()
-                .chain(tables.iter().map(|key| key.get()));
-
-            Anchor::Key(
-                steps.map(|key| (key.to_string(), None)).collect(),
-                key.get().into(),
-            )
+    match target {
+        Some(Entry::Header(steps)) => {
+            if let Some(table) = table_at_mut(root, steps) {
+                prepend(table.decor_mut(), comments);
+            }
+        }
+        Some(Entry::Key(steps, key)) => {
+            if let Some(mut key) = table_at_mut(root, steps).and_then(|table| table.key_mut(key)) {
+                prepend(key.leaf_decor_mut(), comments);
+            }
         }
         None => {
-            let at = headers
-                .iter()
-                .position(|(steps, _)| under_exactly(steps, shown_at))?;
+            let trailing = joined(comments, text(Some(document.trailing())));
 
-            after(&headers[at..], |steps| under_exactly(steps, shown_at))
+            document.set_trailing(trailing);
         }
-    };
-
-    Some((values[first].last()?.leaf_decor().prefix(), anchor))
-}
-
-/// The first header of `headers` that `skip` does not match, or the end of the document.
-fn after(headers: &[(Vec<Step>, &Table)], skip: impl Fn(&[Step]) -> bool) -> Anchor {
-    headers
-        .iter()
-        .find(|(steps, _)| !skip(steps))
-        .map_or(Anchor::End, |(steps, _)| Anchor::Header(steps.clone()))
-}
-
-/// Whether `steps` lead to the table at `path` or into it.
-fn under(steps: &[Step], path: &[&str]) -> bool {
-    steps.len() >= path.len()
-        && steps
-            .iter()
-            .zip(path)
-            .all(|((key, _), segment)| key == segment)
-}
-
-/// Whether `steps` lead to the table at `path`.
-fn under_exactly(steps: &[Step], path: &[&str]) -> bool {
-    steps.len() == path.len() && under(steps, path)
+    }
 }
 
 /// The tables of `root` that show a header, with the root first, in the order the document
@@ -494,8 +571,9 @@ fn joined(comments: &str, prefix: &str) -> String {
     format!("{comments}{rest}")
 }
 
-/// What is written above the first line of the entry `key` = `old`: above its header for a
-/// table or an array of tables, above its first entry for a dotted table.
+/// What is written above the first line of the entry `key` = `old`: above its first header for
+/// a table (an implicit table has none of its own) or an array of tables, above its first entry
+/// for a dotted table.
 fn leading_prefix(key: &Key, old: &Item) -> String {
     let prefix = match old {
         Item::Table(table) if table.is_dotted() => table
@@ -504,7 +582,10 @@ fn leading_prefix(key: &Key, old: &Item) -> String {
             .next()
             .and_then(|(keys, _)| keys.last().copied())
             .and_then(|key| key.leaf_decor().prefix()),
-        Item::Table(table) => table.decor().prefix(),
+        Item::Table(table) => headers(table)
+            .into_iter()
+            .find(|(steps, shown)| !steps.is_empty() || !shown.is_implicit())
+            .and_then(|(_, shown)| shown.decor().prefix()),
         Item::ArrayOfTables(array) => array.get(0).and_then(|table| table.decor().prefix()),
         _ => key.leaf_decor().prefix(),
     };
@@ -720,14 +801,16 @@ fn is_tables(items: &[Value]) -> bool {
 /// `items`, all maps, as an array of tables, each keeping the decoration and place of the
 /// table of `old` at its index.
 fn array_of_tables(old: &mut ArrayOfTables, items: &[Value]) -> Result<ArrayOfTables, Fault> {
+    let tables = items
+        .iter()
+        .filter_map(|item| match item {
+            Value::Map(entries) => Some(table(entries, Style::Header)),
+            _ => None,
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut array = ArrayOfTables::new();
 
-    for (index, item) in items.iter().enumerate() {
-        let Value::Map(entries) = item else {
-            continue;
-        };
-        let mut new = table(entries, Style::Header)?;
-
+    for (index, mut new) in tables.into_iter().enumerate() {
         if let Some(old) = old.get_mut(index) {
             keep_place(&mut new, old);
         }

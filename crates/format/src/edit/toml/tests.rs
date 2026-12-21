@@ -188,6 +188,82 @@ fn an_array_of_tables_set_to_a_map_keeps_the_place_and_comments_of_its_first_tab
 }
 
 #[test]
+fn an_implicit_table_set_to_a_value_keeps_the_comments_above_its_first_header() {
+    let source = "x = 1\n\n# detached\n\n# about\n[a.b]\nc = 1\n[d]\n";
+
+    let written = edited(source, vec![Op::Set("a", Value::Int(5))]);
+
+    assert_eq!(written, "x = 1\n\n# detached\n\n# about\na = 5\n[d]\n");
+}
+
+#[test]
+fn removing_a_table_split_across_the_document_keeps_the_comments_of_every_section() {
+    let source = "[a]\nx=1\n[b]\ny=1\n\n# keep\n\n[a.c]\nz=1\n[d]\n";
+
+    let written = edited(source, vec![Op::Remove("a")]);
+
+    assert_eq!(written, "[b]\ny=1\n\n# keep\n\n[d]\n");
+}
+
+#[test]
+fn removing_an_array_of_tables_split_across_the_document_keeps_the_comments_of_every_table() {
+    let source = "[[s]]\nu=1\n[t]\nx=1\n\n# keep\n\n[[s]]\nu=2\n[d]\n";
+
+    let written = edited(source, vec![Op::Remove("s")]);
+
+    assert_eq!(written, "[t]\nx=1\n\n# keep\n\n[d]\n");
+}
+
+#[test]
+fn removing_a_dotted_table_split_across_its_table_keeps_the_comments_of_every_run() {
+    let source = "b.c = 1\n\n# keep\n\nz = 4\n\n# kept too\n\nb.d = 3\nw=1\n";
+
+    let written = edited(source, vec![Op::Remove("b")]);
+
+    // toml_edit writes the dotted keys of `b` together, `b.d` (and the comments above it) right
+    // after `b.c`, so the comments kept from both runs end up above `z`.
+    assert_eq!(written, "\n# kept too\n\n# keep\n\nz = 4\nw=1\n");
+}
+
+#[test]
+fn comments_kept_by_a_removal_go_above_a_dotted_parent_left_empty() {
+    let source = "a = 1\n\n# keep\n\nb.c = 2\n";
+
+    let written = edited(source, vec![Op::Remove("b.c")]);
+
+    assert_eq!(written, "a = 1\n\n# keep\n\n[b]\n");
+}
+
+#[test]
+fn comments_kept_by_a_removal_go_above_an_implicit_parent_left_empty() {
+    let source = "x = 1\n\n# keep\n\n[a.b]\nc = 1\n[d]\n";
+
+    let written = edited(source, vec![Op::Remove("a.b")]);
+
+    assert_eq!(written, "x = 1\n\n# keep\n\n[a]\n[d]\n");
+}
+
+#[test]
+fn a_shorter_array_of_tables_keeps_the_comments_of_the_tables_it_drops() {
+    let source = "[[s]]\nu = 1\n\n# about two\n\n[[s]]\nu = 2\n";
+    let servers = Value::Seq(vec![map(vec![("u", Value::Int(9))])]);
+
+    let written = edited(source, vec![Op::Set("s", servers)]);
+
+    assert_eq!(written, "[[s]]\nu = 9\n\n# about two\n\n");
+}
+
+#[test]
+fn a_table_replaced_by_a_table_keeps_the_comments_of_its_other_sections() {
+    let source = "[a]\nx=1\n[b]\ny=1\n\n# keep\n\n[a.c]\nz=1\n[d]\n";
+    let a = map(vec![("x", Value::Int(2))]);
+
+    let written = edited(source, vec![Op::Set("a", a)]);
+
+    assert_eq!(written, "[a]\nx = 2\n[b]\ny=1\n\n# keep\n\n[d]\n");
+}
+
+#[test]
 fn removing_from_an_inline_table_keeps_its_spacing() {
     let written = edited(FILE, vec![Op::Remove("server.inline.b")]);
 
