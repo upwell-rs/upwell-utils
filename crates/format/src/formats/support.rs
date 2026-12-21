@@ -2,14 +2,6 @@
 
 use crate::{FormatError, FormatId, Location};
 
-/// `error` with `location`, when there is one.
-fn located(error: FormatError, location: Option<Location>) -> FormatError {
-    match location {
-        Some(location) => error.with_location(location),
-        None => error,
-    }
-}
-
 /// A syntax error in `format`, located when the parser gives a position.
 #[allow(
     dead_code,
@@ -20,7 +12,9 @@ pub(super) fn syntax_at(
     location: Option<Location>,
     source: impl std::error::Error + Send + Sync + 'static,
 ) -> FormatError {
-    located(FormatError::syntax(format).with_source(source), location)
+    FormatError::syntax(format)
+        .with_source(source)
+        .located(location)
 }
 
 /// A data error in `format` that keeps `source`.
@@ -42,7 +36,7 @@ pub(super) fn data_at(
     location: Option<Location>,
     source: impl std::error::Error + Send + Sync + 'static,
 ) -> FormatError {
-    located(data_from(format, source), location)
+    data_from(format, source).located(location)
 }
 
 /// The reason of the error for input nested past a depth limit. It names no number, since

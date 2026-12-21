@@ -150,6 +150,18 @@ impl FormatError {
         self
     }
 
+    /// Records where in the input the error was found, when the parser gives a position.
+    #[allow(
+        dead_code,
+        reason = "only the formats and editors that locate their errors use it"
+    )]
+    pub(crate) fn located(self, location: Option<Location>) -> Self {
+        match location {
+            Some(location) => self.with_location(location),
+            None => self,
+        }
+    }
+
     /// Records the dotted key path where an edit or encode failed.
     ///
     /// The caller supplies the path. It must hold key names only, never values. Key names come

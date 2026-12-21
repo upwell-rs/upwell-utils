@@ -3,6 +3,7 @@
 #[cfg(test)]
 mod tests;
 
+use ron::error::SpannedError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -24,6 +25,13 @@ impl Format for Ron {
     const LIMITS: Limits = Limits::ANY.with_ints(IntRange::I64OrU64);
 }
 
+impl Ron {
+    /// Where `error` starts, as a [`Location`].
+    pub(crate) fn location(error: &SpannedError) -> Option<Location> {
+        Location::new(error.span.start.line, error.span.start.col)
+    }
+}
+
 impl<T: Serialize + ?Sized> Encode<T> for Ron {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
         ron::to_string(value)
@@ -37,7 +45,7 @@ impl<T: DeserializeOwned> Decode<T> for Ron {
         let text = utf8(Self::ID, bytes)?;
 
         ron::from_str(text).map_err(|e| {
-            let location = Location::new(e.span.start.line, e.span.start.col);
+            let location = Self::location(&e);
 
             match ron::from_str::<ron::Value>(text) {
                 Err(_) => syntax_at(Self::ID, location, e),
