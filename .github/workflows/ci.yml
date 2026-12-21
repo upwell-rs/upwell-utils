@@ -120,15 +120,15 @@ jobs:
           if-no-files-found: error
 
   msrv:
-    name: MSRV ${{ matrix.toolchain }} (${{ matrix.name }})
+    name: ${{ matrix.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { toolchain: 1.85.0, name: upwell-secret and upwell-live, packages: -p upwell-secret -p upwell-live }
-          - { toolchain: 1.88.0, name: upwell-format, packages: -p upwell-format }
+          - { check: Rust 1.85 (MSRV), toolchain: 1.85.0, packages: -p upwell-secret -p upwell-live }
+          - { check: "Rust 1.88 (MSRV, upwell-format)", toolchain: 1.88.0, packages: -p upwell-format }
     steps:
       - uses: actions/checkout@v6
         with:
