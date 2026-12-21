@@ -38,21 +38,30 @@ pub(super) fn set(table: &mut TomlValue, path: &[&str], value: &Value) -> Result
 /// Removes the node at the non-empty `path` below the inline table `table`. `false` when it
 /// holds none.
 pub(super) fn remove(table: &mut TomlValue, path: &[&str]) -> bool {
-    let Some((last, parents)) = path.split_last() else {
-        return false;
-    };
-    let Some(mut table) = table.as_inline_table_mut() else {
+    match table.as_inline_table_mut() {
+        Some(table) => remove_below(table, path),
+        None => false,
+    }
+}
+
+/// Removes the node at `path` below `table`, writing a dotted table it leaves empty as `{}`.
+fn remove_below(table: &mut InlineTable, path: &[&str]) -> bool {
+    let Some((first, rest)) = path.split_first() else {
         return false;
     };
 
-    for segment in parents {
-        table = match table.get_mut(segment) {
-            Some(TomlValue::InlineTable(child)) => child,
-            _ => return false,
-        };
+    if rest.is_empty() {
+        return remove_from(table, first);
     }
 
-    remove_from(table, last)
+    let Some(TomlValue::InlineTable(child)) = table.get_mut(first) else {
+        return false;
+    };
+    let removed = remove_below(child, rest);
+
+    show_emptied(child);
+
+    removed
 }
 
 /// Merges `entries` into `table` key by key: a key it holds is set in place, a new key goes
@@ -73,7 +82,17 @@ pub(super) fn merge(table: &mut InlineTable, entries: &[(String, Value)]) -> Res
         remove_from(table, &key);
     }
 
+    show_emptied(table);
+
     Ok(())
+}
+
+/// Writes `table` as `{}` instead of dotted keys when it is empty, since an empty dotted table
+/// is written as nothing.
+fn show_emptied(table: &mut InlineTable) {
+    if table.is_empty() && table.is_dotted() {
+        table.set_dotted(false);
+    }
 }
 
 /// Sets `key` of `table` to `value`: in place when the table holds it, else as a new last entry.

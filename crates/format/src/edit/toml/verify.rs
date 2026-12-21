@@ -49,9 +49,7 @@ pub(super) fn value_holds(toml: &TomlValue, value: &Value) -> bool {
     match (toml, value) {
         (TomlValue::Boolean(boolean), Value::Bool(expected)) => boolean.value() == expected,
         (TomlValue::Integer(int), Value::Int(expected)) => i128::from(*int.value()) == *expected,
-        (TomlValue::Float(float), Value::Float(expected)) => {
-            float.value() == expected || (float.value().is_nan() && expected.is_nan())
-        }
+        (TomlValue::Float(float), Value::Float(expected)) => same_float(*float.value(), *expected),
         (TomlValue::String(text), Value::Str(expected)) => text.value() == expected,
         (TomlValue::Array(array), Value::Seq(items)) => {
             array.len() == items.len()
@@ -63,6 +61,12 @@ pub(super) fn value_holds(toml: &TomlValue, value: &Value) -> bool {
         (TomlValue::InlineTable(table), Value::Map(entries)) => table_holds(table, entries),
         _ => false,
     }
+}
+
+/// Whether `left` and `right` are the same float: the sign of zero counts, and NaN is equal to
+/// NaN.
+fn same_float(left: f64, right: f64) -> bool {
+    left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }
 
 /// Whether `table` holds exactly the keys of `entries`, each with its value.

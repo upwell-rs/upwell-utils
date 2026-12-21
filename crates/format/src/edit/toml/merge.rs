@@ -5,6 +5,8 @@
 //! tables past the new end and adds the new ones after its last. Each of these steps is one
 //! change of the set, remove or resize planners, laid out on the text the step before wrote.
 
+use std::borrow::Cow;
+
 use toml_edit::Document as Parsed;
 
 use super::super::Value;
@@ -23,7 +25,7 @@ pub(super) fn set(
     value: &Value,
 ) -> Result<String, Refusal> {
     let mut draft = Draft {
-        document: document.clone(),
+        document: Cow::Borrowed(document),
     };
 
     draft.set(&steps(path), value)?;
@@ -42,11 +44,12 @@ pub(super) fn planned(
 }
 
 /// A document changed one step at a time, each step laid out on the text the one before wrote.
-struct Draft {
-    document: Parsed<String>,
+/// It borrows the document until the first change parses a new one.
+struct Draft<'a> {
+    document: Cow<'a, Parsed<String>>,
 }
 
-impl Draft {
+impl Draft<'_> {
     /// Makes the change that `plan` finds, if any, and parses the changed text.
     fn change(
         &mut self,
@@ -56,7 +59,7 @@ impl Draft {
             return Ok(());
         };
 
-        self.document = Parsed::parse(edited).map_err(|_| Refusal::Unwritable)?;
+        self.document = Cow::Owned(Parsed::parse(edited).map_err(|_| Refusal::Unwritable)?);
 
         Ok(())
     }

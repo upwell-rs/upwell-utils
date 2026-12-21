@@ -677,6 +677,59 @@ fn an_inline_table_set_to_a_map_merges_into_it() {
     assert_eq!(written, "t = { a = 3 }\n");
 }
 
+#[test]
+fn a_map_that_empties_a_dotted_inline_key_writes_it_as_an_empty_table() {
+    let emptied = || map(vec![("a", map(vec![]))]);
+    let both = map(vec![("a", map(vec![])), ("c", Value::Int(2))]);
+    let deep = map(vec![(
+        "x",
+        map(vec![
+            ("a", map(vec![("b", map(vec![]))])),
+            ("d", Value::Int(1)),
+        ]),
+    )]);
+
+    assert_eq!(
+        edited("x = { a.b = 1, c = 2 }\n", vec![Op::Set("x", both)]),
+        "x = { a = {}, c = 2 }\n"
+    );
+    assert_eq!(
+        edited("x = { a.b = 1 }\n", vec![Op::Set("x", emptied())]),
+        "x = { a = {} }\n"
+    );
+    assert_eq!(
+        edited("[t]\nx = { a.b.c = 1, d = 1 }\n", vec![Op::Set("t", deep)]),
+        "[t]\nx = { a.b = {}, d = 1 }\n"
+    );
+}
+
+#[test]
+fn removing_the_last_key_of_a_dotted_inline_table_writes_it_as_an_empty_table() {
+    let written = edited("x = { a.b = 1, c = 2 }\n", vec![Op::Remove("x.a.b")]);
+
+    assert_eq!(written, "x = { a = {}, c = 2 }\n");
+}
+
+#[test]
+fn a_float_set_to_the_zero_of_the_other_sign_is_rewritten() {
+    assert_eq!(
+        edited("a = 0.0\n", vec![Op::Set("a", Value::Float(-0.0))]),
+        "a = -0.0\n"
+    );
+    assert_eq!(
+        edited("a = -0.0\n", vec![Op::Set("a", Value::Float(0.0))]),
+        "a = 0.0\n"
+    );
+}
+
+#[test]
+fn a_float_set_to_the_value_it_holds_keeps_its_text() {
+    assert_eq!(
+        edited("a = 1.0  # one\n", vec![Op::Set("a", Value::Float(1.0))]),
+        "a = 1.0  # one\n"
+    );
+}
+
 /// The after-edit check refuses a change that writes the value in another table than the one
 /// the edit names, and leaves the document as it was.
 #[test]
