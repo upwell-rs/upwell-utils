@@ -284,8 +284,9 @@ The `edit` feature adds the module `edit`, which writes changes back into a docu
   document of a format `F` that implements `Edit`, whose `Document` sets and removes nodes and
   writes the text back.
 - `EditSet` applies `Edits` with the format at an index of a `FormatSet`, like `EncodeSet`.
-- `Rewrite<F>` is the document of a format with no layout-keeping editor: it decodes the text,
-  applies the edits, and writes it again with `Pretty<F>`, losing comments and layout.
+- `Rewrite<F, W = Pretty<F>>` is the document of a format with no layout-keeping editor: it
+  decodes the text, applies the edits, and writes it again with the writer `W`, `Pretty<F>` by
+  default, losing comments and layout. A format outside the crate names its own writer.
 
 Every editor error is a `FormatError` with the key path, a fixed reason and no source, so it never
 quotes the document. A value a format cannot hold, by its `LIMITS`, is refused before it is

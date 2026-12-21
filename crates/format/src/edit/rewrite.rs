@@ -14,20 +14,23 @@ const NOT_TEXT: &str = "the format's writer did not write UTF-8 text";
 const WRITER_FAILED: &str = "the format's writer failed";
 
 /// A document rewritten whole: it decodes the text with `F` into a [`Value`], applies the edits
-/// to it, and encodes it with [`Pretty<F>`].
+/// to it, and encodes it with the writer `W`.
 ///
-/// It keeps every key of the document but loses comments and layout, and takes the key order
-/// and style `Pretty<F>` writes. A format with a pretty form opts in to
-/// [`Edit`](super::Edit) with it as its document. `Pretty<F>` encodes only the crate's formats
-/// with a pretty form (`Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`).
+/// `W` is the writer, [`Pretty<F>`] by default. The document keeps every key but loses comments
+/// and layout, and takes the key order and style `W` writes. A format with a pretty form opts in
+/// to [`Edit`](super::Edit) with it as its document. `Pretty<F>` encodes only the crate's
+/// formats with a pretty form (`Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`), so a format
+/// outside the crate names its own writer, for example its compact form, or
+/// `Rewrite<Self, Self>` when the format encodes [`Value`] itself.
 ///
 /// Its `Debug` prints the format, never the document.
-pub struct Rewrite<F> {
+pub struct Rewrite<F, W = Pretty<F>> {
     tree: Value,
     format: PhantomData<fn() -> F>,
+    writer: PhantomData<fn() -> W>,
 }
 
-impl<F: Decode<Value>> Rewrite<F> {
+impl<F: Decode<Value>, W> Rewrite<F, W> {
     /// Opens `text` by decoding it with `F`. A text that is empty or only whitespace is a new,
     /// empty document.
     ///
@@ -44,14 +47,15 @@ impl<F: Decode<Value>> Rewrite<F> {
         Ok(Self {
             tree,
             format: PhantomData,
+            writer: PhantomData,
         })
     }
 }
 
-impl<F> Document for Rewrite<F>
+impl<F, W> Document for Rewrite<F, W>
 where
     F: Decode<Value>,
-    Pretty<F>: Encode<Value>,
+    W: Encode<Value>,
 {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
         if path.is_empty() {
@@ -72,7 +76,7 @@ where
     }
 
     fn finish(self) -> Result<String, FormatError> {
-        let bytes = Pretty::<F>::encode(&self.tree).map_err(|error| {
+        let bytes = W::encode(&self.tree).map_err(|error| {
             let error = error.without_source();
 
             match error.reason() {
@@ -85,7 +89,7 @@ where
     }
 }
 
-impl<F: Format> fmt::Debug for Rewrite<F> {
+impl<F: Format, W> fmt::Debug for Rewrite<F, W> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Rewrite")
             .field("format", &F::ID)

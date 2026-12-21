@@ -2,7 +2,7 @@ use std::error::Error;
 
 use super::Rewrite;
 use crate::edit::{Document, Value};
-use crate::{FormatErrorKind, Json};
+use crate::{Decode, Encode, Format, FormatError, FormatErrorKind, FormatId, Json};
 
 fn open(text: &str) -> Rewrite<Json> {
     Rewrite::open(text).expect("the text is JSON")
@@ -97,5 +97,46 @@ fn debug_prints_the_format_only() {
     assert_eq!(
         format!("{document:?}"),
         "Rewrite { format: FormatId(\"json\"), .. }"
+    );
+}
+
+/// A format defined outside the crate's pretty forms, with a writer of its own.
+struct Foreign;
+
+/// `Foreign`'s writer: compact JSON.
+struct ForeignWriter;
+
+impl Format for Foreign {
+    const ID: FormatId = FormatId::new("foreign");
+}
+
+impl Format for ForeignWriter {
+    const ID: FormatId = FormatId::new("foreign");
+}
+
+impl Decode<Value> for Foreign {
+    fn decode(bytes: &[u8]) -> Result<Value, FormatError> {
+        Json::decode(bytes)
+    }
+}
+
+impl Encode<Value> for ForeignWriter {
+    fn encode(value: &Value) -> Result<Vec<u8>, FormatError> {
+        Json::encode(value)
+    }
+}
+
+#[test]
+fn a_format_outside_the_crate_names_its_own_writer() {
+    let mut document =
+        Rewrite::<Foreign, ForeignWriter>::open(r#"{"a": 1}"#).expect("the text is JSON");
+
+    document
+        .set(&["b"], &Value::Int(2))
+        .expect("the root is a map");
+
+    assert_eq!(
+        document.finish().expect("the document writes"),
+        r#"{"a":1,"b":2}"#
     );
 }

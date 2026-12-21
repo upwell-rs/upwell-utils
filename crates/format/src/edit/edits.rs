@@ -72,6 +72,21 @@ impl Edits {
         self
     }
 
+    /// The key paths of the recorded sets, in order. Removes are skipped.
+    pub fn set_paths(&self) -> impl Iterator<Item = &[String]> {
+        self.ops.iter().filter_map(|op| match op {
+            Op::Set { path, .. } => Some(path.as_slice()),
+            Op::Remove { .. } => None,
+        })
+    }
+
+    /// Drops the last recorded edit, a set or a remove, and returns whether there was one.
+    ///
+    /// Use it to take back an edit that failed a later check.
+    pub fn undo(&mut self) -> bool {
+        self.ops.pop().is_some()
+    }
+
     /// Opens `text` as a document of `F`, replays the edits onto it in order and returns the
     /// edited text.
     ///

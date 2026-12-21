@@ -66,3 +66,41 @@ fn apply_drops_the_editor_sources() {
     assert_eq!(set.kind(), FormatErrorKind::Data);
     assert!(set.source().is_none());
 }
+
+#[test]
+fn set_paths_skips_removes_and_keeps_order() {
+    let mut edits = Edits::new();
+
+    edits
+        .set(&["b", "c"], &1)
+        .expect("an integer converts")
+        .remove(&["gone"])
+        .set(&["a"], &2)
+        .expect("an integer converts");
+
+    let paths: Vec<&[String]> = edits.set_paths().collect();
+
+    assert_eq!(
+        paths,
+        [
+            &["b".to_string(), "c".to_string()][..],
+            &["a".to_string()][..]
+        ]
+    );
+}
+
+#[test]
+fn undo_drops_the_last_edit() {
+    let mut edits = Edits::new();
+
+    edits
+        .set(&["a"], &1)
+        .expect("an integer converts")
+        .remove(&["b"]);
+
+    assert!(edits.undo());
+    assert_eq!(format!("{edits:?}"), r#"Edits { ops: [Set(["a"])] }"#);
+    assert!(edits.undo());
+    assert!(!edits.undo());
+    assert_eq!(edits.set_paths().count(), 0);
+}
