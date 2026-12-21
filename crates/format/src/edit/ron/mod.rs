@@ -6,6 +6,7 @@ mod document;
 mod key;
 mod lex;
 mod locate;
+mod names;
 mod read;
 mod remove;
 mod replace;

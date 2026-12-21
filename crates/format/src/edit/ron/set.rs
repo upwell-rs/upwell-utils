@@ -1,7 +1,7 @@
 //! Setting a value: replacing an existing value's text, or adding an entry after the last one
 //! of its table in its siblings' style.
 
-use super::document::{NOT_A_FIELD, Walk};
+use super::document::Walk;
 use super::key::key;
 use super::locate::{Table, Value as Located};
 use super::replace::{Replacement, replacement};
@@ -90,7 +90,7 @@ fn add(walk: &Walk<'_>, table: &Table, name: &str, value: &Value) -> Result<Spli
         .map(|entry| layout.slice(entry.key.clone()))
         .collect::<Result<Vec<_>, _>>();
     let key =
-        key(table.style, name, &walk.readable(siblings)?).ok_or_else(|| walk.shape(NOT_A_FIELD))?;
+        key(table.style, name, &walk.readable(siblings)?).map_err(|reason| walk.shape(reason))?;
     let (Some(first), Some(last)) = (table.entries.first(), table.entries.last()) else {
         return add_first(walk, table, &key, value);
     };

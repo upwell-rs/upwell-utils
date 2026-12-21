@@ -3,40 +3,55 @@
 
 use ron::value::Number;
 
-use super::lex::{is_ident_continue, is_ident_start, is_raw_ident_char};
+use super::document::{KEY_TYPE, NOT_A_FIELD};
+use super::lex::{Kind, is_ident, is_raw_ident, lex};
 use super::locate::Style;
-use super::write::char_literal;
+use super::write::{char_literal, variant};
 
-/// A type of map key other than a string.
+/// What a map key is under its `Some(…)`s.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Scalar {
+enum Base {
+    Str,
     Int,
     Float,
     Bool,
     Char,
+    /// A unit variant's name.
+    Variant,
 }
 
-/// How a table of `style` writes the key `name`, beside the keys written as `siblings`.
+/// The type of a map key: `somes` times `Some(…)` around a key of type `base`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KeyType {
+    somes: usize,
+    base: Base,
+}
+
+/// What a key is when its siblings do not say: a string.
+const STRING: KeyType = KeyType {
+    somes: 0,
+    base: Base::Str,
+};
+
+/// How a table of `style` writes the key `name`, beside the keys written as `siblings`, or the
+/// reason it cannot.
 ///
-/// A struct writes a field identifier, raw (`r#name`) when `name` is not a plain one, and `None`
-/// for a name no field can have. A map whose keys are all integers, floats, booleans or
-/// characters writes `name` as one more of them when it reads back as `name`, and writes a
-/// quoted string otherwise.
-pub(super) fn key(style: Style, name: &str, siblings: &[&str]) -> Option<String> {
+/// A struct writes a field identifier, raw (`r#name`) when `name` is not a plain one, and
+/// refuses a name no field can have. A map whose keys all have one type writes `name` as one
+/// more of it, inside as many `Some(…)` as they are, and refuses a name that type cannot hold
+/// as itself; a map with no keys, or keys of different types, writes a quoted string.
+pub(super) fn key(style: Style, name: &str, siblings: &[&str]) -> Result<String, &'static str> {
     match style {
-        Style::Map => map_key(name, siblings),
-        Style::Struct => field(name),
+        Style::Map => map_key(name, siblings).ok_or(KEY_TYPE),
+        Style::Struct => field(name).ok_or(NOT_A_FIELD),
     }
 }
 
 /// `name` as a field identifier.
 fn field(name: &str) -> Option<String> {
-    let plain =
-        name.chars().next().is_some_and(is_ident_start) && name.chars().all(is_ident_continue);
-
-    if plain {
+    if is_ident(name) {
         Some(name.to_string())
-    } else if !name.is_empty() && name.chars().all(is_raw_ident_char) {
+    } else if is_raw_ident(name) {
         Some(format!("r#{name}"))
     } else {
         None
@@ -45,41 +60,68 @@ fn field(name: &str) -> Option<String> {
 
 /// `name` as a key of a map whose keys are written as `siblings`.
 fn map_key(name: &str, siblings: &[&str]) -> Option<String> {
-    let mut scalars = siblings.iter().map(|sibling| scalar(sibling));
-    let shared = match scalars.next() {
-        Some(Some(first)) if scalars.all(|other| other == Some(first)) => Some(first),
-        _ => None,
+    let mut types = siblings.iter().map(|sibling| key_type(sibling));
+    let shared = match types.next() {
+        Some(Some(first)) if types.all(|other| other == Some(first)) => first,
+        _ => STRING,
+    };
+    let base = base_key(shared.base, name)?;
+
+    Some((0..shared.somes).fold(base, |inner, _| format!("Some({inner})")))
+}
+
+/// The type of the key written as `text`, or `None` when it is not one the editor writes.
+fn key_type(text: &str) -> Option<KeyType> {
+    type_of(ron::from_str(text).ok()?, text)
+}
+
+/// The type of `value`, a key read from `text`.
+fn type_of(value: ron::Value, text: &str) -> Option<KeyType> {
+    let base = match value {
+        ron::Value::Option(Some(inner)) => {
+            let inner = type_of(*inner, text)?;
+
+            return Some(KeyType {
+                somes: inner.somes + 1,
+                ..inner
+            });
+        }
+        ron::Value::String(_) => Base::Str,
+        ron::Value::Bool(_) => Base::Bool,
+        ron::Value::Char(_) => Base::Char,
+        ron::Value::Number(Number::F32(_) | Number::F64(_)) => Base::Float,
+        ron::Value::Number(_) => Base::Int,
+        ron::Value::Unit if names(text) => Base::Variant,
+        _ => return None,
     };
 
-    shared
-        .and_then(|scalar| scalar_key(scalar, name))
-        .or_else(|| ron::to_string(name).ok())
+    Some(KeyType { somes: 0, base })
 }
 
-/// The type of the key written as `text`, when it is not a string.
-fn scalar(text: &str) -> Option<Scalar> {
-    match ron::from_str::<ron::Value>(text).ok()? {
-        ron::Value::Bool(_) => Some(Scalar::Bool),
-        ron::Value::Char(_) => Some(Scalar::Char),
-        ron::Value::Number(Number::F32(_) | Number::F64(_)) => Some(Scalar::Float),
-        ron::Value::Number(_) => Some(Scalar::Int),
-        _ => None,
-    }
+/// Whether `text`, a key `ron` reads as a unit, names it: a unit variant rather than `()`.
+fn names(text: &str) -> bool {
+    lex(text).is_ok_and(|tokens| {
+        tokens
+            .iter()
+            .any(|token| token.kind == Kind::Ident && text.get(token.span()) != Some("Some"))
+    })
 }
 
-/// `name` written as a key of type `scalar`, when it reads back as `name`.
-fn scalar_key(scalar: Scalar, name: &str) -> Option<String> {
-    match scalar {
-        Scalar::Int => int_key(name),
-        Scalar::Float => {
+/// `name` written as a key of type `base`, when it reads back as `name`.
+fn base_key(base: Base, name: &str) -> Option<String> {
+    match base {
+        Base::Str => ron::to_string(name).ok(),
+        Base::Int => int_key(name),
+        Base::Float => {
             let float: f64 = name.parse().ok()?;
 
             (float.to_string() == name)
                 .then(|| ron::to_string(&float).ok())
                 .flatten()
         }
-        Scalar::Bool => matches!(name, "true" | "false").then(|| name.to_string()),
-        Scalar::Char => char_literal(name),
+        Base::Bool => matches!(name, "true" | "false").then(|| name.to_string()),
+        Base::Char => char_literal(name),
+        Base::Variant => variant(name),
     }
 }
 

@@ -3,13 +3,17 @@
 
 use ron::error::SpannedError;
 
+use super::names::Named;
 use crate::edit::Value;
 use crate::edit::value::same_float;
 
-/// The document in `text` as a tree. A map key is its text, a struct is a map, `Some(x)` is
-/// `x`, and a repeated key keeps its first position and its last value.
+/// The document in `text` as a tree. A map key is its text, or the name of the unit variant it
+/// is, a struct is a map, `Some(x)` is `x`, a unit variant elsewhere is a null, and a repeated
+/// key keeps its first position and its last value. An error is located in `text`.
 pub(super) fn read(text: &str) -> Result<Value, SpannedError> {
-    ron::from_str(text)
+    let named = Named::new(text);
+
+    ron::from_str(&named.text).map_err(|error| named.relocate(text, error))
 }
 
 /// The text of the key `key` of a RON map, written as RON writes a key, or `None` when it is

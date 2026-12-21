@@ -171,3 +171,33 @@ fn a_map_value_without_a_key_is_refused() {
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.reason(), Some("a map value has no key before it"));
 }
+
+#[cfg(feature = "ron")]
+#[test]
+fn bytes_read_as_a_sequence_of_integers() {
+    let read: Value = ron::from_str("b\"ab\"").expect("a byte string reads");
+
+    assert_eq!(read, Value::Seq(vec![Value::Int(97), Value::Int(98)]));
+}
+
+#[cfg(feature = "cbor")]
+#[test]
+fn cbor_bytes_read_as_a_sequence_of_integers() {
+    let mut bytes = Vec::new();
+
+    ciborium::into_writer(&ciborium::Value::Bytes(vec![0, 255]), &mut bytes)
+        .expect("CBOR bytes write");
+
+    let read: Value = ciborium::from_reader(bytes.as_slice()).expect("CBOR bytes read");
+
+    assert_eq!(read, Value::Seq(vec![Value::Int(0), Value::Int(255)]));
+}
+
+#[cfg(feature = "ron")]
+#[test]
+fn a_map_key_inside_some_reads_as_the_key() {
+    let read: Value =
+        ron::from_str("{Some(1): \"a\", Some(Some(\"b\")): \"c\"}").expect("the map reads");
+
+    assert_eq!(read, map(vec![("1", string("a")), ("b", string("c"))]));
+}

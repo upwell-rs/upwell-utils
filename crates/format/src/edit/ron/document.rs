@@ -14,6 +14,9 @@ use crate::{Format, FormatError, Location, Ron};
 /// The reason for a RON text the editor cannot parse.
 const SYNTAX: &str = "the text is not valid RON";
 
+/// The reason for valid RON with a map key the editor cannot read as a key path segment.
+const MAP_KEY: &str = "a map key is not a string, a scalar or a unit variant's name";
+
 /// The reason for a document attribute the editor does not read.
 const ATTRIBUTE: &str = "unsupported document attribute";
 
@@ -25,6 +28,9 @@ const UNREADABLE: &str = "the RON editor cannot read the document's structure";
 
 /// The reason for a key that no struct field can have.
 pub(super) const NOT_A_FIELD: &str = "the key is not a RON field name";
+
+/// The reason for a new map key that the type of the map's other keys cannot hold.
+pub(super) const KEY_TYPE: &str = "the key cannot be written in the type of the map's other keys";
 
 /// The reason for a value RON cannot write.
 const UNWRITABLE: &str = "the RON writer cannot write the value";
@@ -44,9 +50,14 @@ impl Edit for Ron {
 ///
 /// Setting a value replaces only that value's text, and a new key goes after the last entry of
 /// its table, indented and separated like its siblings: as `field: value` in a struct and as
-/// `"key": value` in a map. Removing a key deletes its entry and separator. New values are
-/// written as `ron` writes them pretty-printed, so a new table is a map, and a null is `None`. A
-/// value set to what it already holds keeps its text, comparing floats by their bits.
+/// `"key": value` in a map. A new key of a map whose keys share another type (integers, floats,
+/// booleans, characters, unit variant names, any of them inside `Some(…)`) is written as one
+/// more of that type, and a key that type cannot hold is a `Data` error. A map key naming a unit
+/// variant is a path segment by that name; a document with a map key that is not a string, a
+/// scalar or a unit variant name does not open. Removing a key deletes its entry and separator.
+/// New values are written as `ron` writes them pretty-printed, so a new table is a map, and a
+/// null is `None`. A value set to what it already holds keeps its text, comparing floats by
+/// their bits.
 ///
 /// A map set onto an existing table replaces the table's text; it is not merged key by key.
 ///
@@ -234,12 +245,16 @@ fn unreadable(path: &[&str]) -> FormatError {
     shape(Ron::ID, path, UNREADABLE)
 }
 
-/// Checks that `text` reads as RON.
+/// Checks that `text` reads as the tree the editor checks edits against: a syntax error when it
+/// is not RON, and a `Data` error when it is RON with a map key no path can name.
 fn parse(text: &str) -> Result<(), FormatError> {
     read(text).map(drop).map_err(|error| {
-        FormatError::syntax(Ron::ID)
-            .with_reason(SYNTAX)
-            .located(Ron::location(&error))
+        let (failure, reason) = match ron::from_str::<ron::Value>(text) {
+            Ok(_) => (FormatError::data(Ron::ID), MAP_KEY),
+            Err(_) => (FormatError::syntax(Ron::ID), SYNTAX),
+        };
+
+        failure.with_reason(reason).located(Ron::location(&error))
     })
 }
 

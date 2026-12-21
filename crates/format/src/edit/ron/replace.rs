@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::document::Walk;
 use super::lex::Kind;
 use super::locate::{Structure, Value as Located};
-use super::write::{char_literal, is_name};
+use super::write::{char_literal, is_name, variant};
 use crate::FormatError;
 use crate::edit::Value;
 
@@ -44,8 +44,9 @@ pub(super) struct Replacement<'v> {
 /// A value inside `Some(…)` is replaced inside it, unless the new value is a null, which writes
 /// `None`. A value over `None` is written as `Some(…)`, unless the document enables
 /// `implicit_some`. A string that is a plain name is written bare over a unit variant, which
-/// holds the string of its own name, and a one-character string over a character is a
-/// character. Only `None` and `()` hold a null.
+/// holds the string of its own name, and a keyword or a name only a raw identifier can hold as
+/// `r#name`; a one-character string over a character is a character. Only `None` and `()` hold
+/// a null: a `Some(…)` never does, whatever it holds.
 pub(super) fn replacement<'v>(
     walk: &Walk<'_>,
     old: Located,
@@ -93,7 +94,7 @@ fn shape<'a>(structure: &Structure<'a>, value: Located) -> Shape<'a> {
 fn held(walk: &Walk<'_>, shape: Shape<'_>, value: &Value) -> bool {
     match (shape, value) {
         (Shape::Variant(name), Value::Str(text)) => name == text,
-        (Shape::Variant(_), _) => false,
+        (Shape::Variant(_) | Shape::Some(_), _) => false,
         _ => walk.holds(value),
     }
 }
@@ -110,7 +111,7 @@ fn written_as_old<'v>(
         (Shape::None, _) if !walk.structure.enables(IMPLICIT_SOME) => {
             Some((format!("Some({})", walk.render(value, indent)?), value))
         }
-        (Shape::Variant(_), Value::Str(text)) if is_name(text) => Some((text.clone(), &NULL)),
+        (Shape::Variant(_), Value::Str(text)) => variant(text).map(|name| (name, &NULL)),
         (Shape::Char, Value::Str(text)) => char_literal(text).map(|literal| (literal, value)),
         _ => None,
     };

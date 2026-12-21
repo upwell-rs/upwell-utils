@@ -2,6 +2,7 @@
 //! siblings' style, and reads back as the file's tree with the edit applied.
 
 mod generated;
+mod keys;
 mod lex;
 mod open;
 mod remove;

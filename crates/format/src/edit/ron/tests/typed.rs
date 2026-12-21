@@ -15,8 +15,8 @@ use crate::edit::testing::{Op, applied, string};
 use crate::edit::{Value, to_value};
 
 /// A unit-only enum, as a config's mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Mode {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(super) enum Mode {
     Fast,
     Slow,
     Off,
@@ -30,16 +30,30 @@ struct Settings {
     level: Option<Mode>,
     c: char,
     ports: BTreeMap<u16, String>,
+    speeds: BTreeMap<Mode, u8>,
+    maybe: BTreeMap<Option<u16>, String>,
 }
 
 /// A struct of one field, `value`.
 #[derive(Debug, PartialEq, Deserialize)]
-struct Field<T> {
-    value: T,
+pub(super) struct Field<T> {
+    pub(super) value: T,
+}
+
+/// A unit-only enum whose variants' names are a keyword or need a raw identifier, or cannot be
+/// one at all.
+#[derive(Debug, PartialEq, Deserialize)]
+enum Odd {
+    Fast,
+    #[serde(rename = "a-b")]
+    Dashed,
+    None,
+    #[serde(rename = "inf")]
+    Inf,
 }
 
 /// `text` with `path` set to `value`, after checking that it reads as `T`, `expected`.
-fn set_typed<T: DeserializeOwned + PartialEq + Debug>(
+pub(super) fn set_typed<T: DeserializeOwned + PartialEq + Debug>(
     text: &str,
     path: &str,
     value: Value,
@@ -75,6 +89,44 @@ fn a_value_inside_some_is_replaced_inside_it() {
     );
     assert_eq!(
         field("(value: Some(8080))", Value::Null, None::<u16>),
+        "(value: None)"
+    );
+}
+
+#[test]
+fn a_trailing_comma_inside_some_is_not_part_of_the_value() {
+    let slow = to_value(&Mode::Slow).expect("a unit variant is a value");
+
+    assert_eq!(
+        field("(value: Some(Fast,))", slow, Some(Mode::Slow)),
+        "(value: Some(Slow,))"
+    );
+    assert_eq!(
+        field("(value: Some(8080,))", int(9090), Some(9090_u16)),
+        "(value: Some(9090,))"
+    );
+}
+
+#[test]
+fn a_value_over_some_none_keeps_both_somes() {
+    assert_eq!(
+        field("(value: Some(None))", int(5), Some(Some(5_u8))),
+        "(value: Some(Some(5)))"
+    );
+    assert_eq!(
+        field("(value: Some(None,))", int(5), Some(Some(5_u8))),
+        "(value: Some(Some(5),))"
+    );
+}
+
+#[test]
+fn a_null_over_some_none_is_none() {
+    assert_eq!(
+        field("(value: Some(None))", Value::Null, None::<Option<u8>>),
+        "(value: None)"
+    );
+    assert_eq!(
+        field("(value: Some(()))", Value::Null, None::<Option<()>>),
         "(value: None)"
     );
 }
@@ -123,6 +175,40 @@ fn a_unit_variant_set_to_another_name_is_written_bare() {
 }
 
 #[test]
+fn a_keyword_or_a_raw_name_over_a_unit_variant_is_a_raw_identifier() {
+    assert_eq!(
+        field("(value: Fast)", string("a-b"), Odd::Dashed),
+        "(value: r#a-b)"
+    );
+    assert_eq!(
+        field("(value: Fast)", string("None"), Odd::None),
+        "(value: r#None)"
+    );
+    assert_eq!(
+        field("(value: Fast)", string("inf"), Odd::Inf),
+        "(value: r#inf)"
+    );
+    assert_eq!(
+        field("(value: r#a-b)", string("a-b"), Odd::Dashed),
+        "(value: r#a-b)"
+    );
+    assert_eq!(
+        field("(value: r#None)", string("Fast"), Odd::Fast),
+        "(value: Fast)"
+    );
+}
+
+#[test]
+fn a_name_no_identifier_can_hold_over_a_unit_variant_is_quoted() {
+    for (name, written) in [("a b", "(value: \"a b\")"), ("", "(value: \"\")")] {
+        assert_eq!(
+            applied::<Ron>("(value: Fast)", &[Op::Set("value", string(name))]),
+            written
+        );
+    }
+}
+
+#[test]
 fn a_null_over_a_unit_variant_is_none() {
     assert_eq!(
         field("(value: Fast)", Value::Null, None::<Mode>),
@@ -157,13 +243,6 @@ fn a_new_key_of_a_map_of_scalar_keys_is_one_more_of_them() {
 }
 
 #[test]
-fn a_new_key_that_does_not_fit_its_siblings_is_quoted() {
-    let written = applied::<Ron>("{1: \"a\"}", &[Op::Set("x", string("b"))]);
-
-    assert_eq!(written, "{1: \"a\", \"x\": \"b\"}");
-}
-
-#[test]
 fn a_one_character_string_over_a_character_is_a_character() {
     assert_eq!(field("(value: 'a')", string("b"), 'b'), "(value: 'b')");
     assert_eq!(field("(value: 'a')", string("'"), '\''), "(value: '\\'')");
@@ -177,7 +256,7 @@ fn random_edit(rng: &mut Rng, settings: &mut Settings) -> (String, Value) {
 
     let mode = MODES[rng.below(MODES.len())];
     let number = u16::try_from(rng.below(9000)).expect("a small number");
-    let (path, value) = match rng.below(5) {
+    let (path, value) = match rng.below(7) {
         0 => {
             settings.port = (!rng.chance(3)).then_some(number);
             ("port".to_string(), to_value(&settings.port))
@@ -194,11 +273,26 @@ fn random_edit(rng: &mut Rng, settings: &mut Settings) -> (String, Value) {
             settings.c = CHARS[rng.below(CHARS.len())];
             ("c".to_string(), to_value(&settings.c))
         }
-        _ => {
+        4 => {
             let key = number % 5;
 
             settings.ports.insert(key, format!("p{key}"));
             (format!("ports.{key}"), Ok(string(&format!("p{key}"))))
+        }
+        5 => {
+            let speed = u8::try_from(number % 200).expect("a small number");
+
+            settings.speeds.insert(mode, speed);
+            (
+                format!("speeds.{mode:?}"),
+                Ok(Value::Int(i128::from(speed))),
+            )
+        }
+        _ => {
+            let key = number % 5;
+
+            settings.maybe.insert(Some(key), format!("m{key}"));
+            (format!("maybe.{key}"), Ok(string(&format!("m{key}"))))
         }
     };
 
@@ -220,6 +314,8 @@ fn random_edits_of_typed_fields_read_back_as_their_type() {
             level: Some(Mode::Off),
             c: 'a',
             ports: BTreeMap::from([(1, "a".to_string())]),
+            speeds: BTreeMap::from([(Mode::Off, 0)]),
+            maybe: BTreeMap::from([(Some(1), "m1".to_string())]),
         };
         let mut text = ron::ser::to_string_pretty(&settings, config).expect("settings write");
 

@@ -40,7 +40,7 @@ impl Serialize for Value {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         Nulls {
             value: self,
-            none: false,
+            null: NullAs::Unit,
         }
         .serialize(serializer)
     }
@@ -53,15 +53,28 @@ impl Value {
     pub(crate) fn nulls_as_none(&self) -> impl Serialize + '_ {
         Nulls {
             value: self,
-            none: true,
+            null: NullAs::None,
         }
     }
 }
 
-/// A [`Value`] serialized with every null as `None` when `none` is set, or else as a unit.
+/// How a [`Nulls`] serializes a null.
+#[derive(Clone, Copy)]
+enum NullAs {
+    /// As a unit, `()`.
+    Unit,
+    /// As `None`.
+    #[cfg_attr(
+        not(feature = "ron"),
+        allow(dead_code, reason = "only the RON editor writes nulls as `None`")
+    )]
+    None,
+}
+
+/// A [`Value`] serialized with every null as `null` says.
 struct Nulls<'a> {
     value: &'a Value,
-    none: bool,
+    null: NullAs,
 }
 
 impl Nulls<'_> {
@@ -69,7 +82,7 @@ impl Nulls<'_> {
     fn with<'v>(&self, value: &'v Value) -> Nulls<'v> {
         Nulls {
             value,
-            none: self.none,
+            null: self.null,
         }
     }
 }
@@ -77,8 +90,10 @@ impl Nulls<'_> {
 impl Serialize for Nulls<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self.value {
-            Value::Null if self.none => serializer.serialize_none(),
-            Value::Null => serializer.serialize_unit(),
+            Value::Null => match self.null {
+                NullAs::Unit => serializer.serialize_unit(),
+                NullAs::None => serializer.serialize_none(),
+            },
             Value::Bool(value) => serializer.serialize_bool(*value),
             Value::Int(value) => serialize_int(*value, serializer),
             Value::Float(value) => serializer.serialize_f64(*value),

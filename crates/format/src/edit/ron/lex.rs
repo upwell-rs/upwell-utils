@@ -78,18 +78,28 @@ fn is_space(c: char) -> bool {
 }
 
 /// A character that can start an identifier.
-pub(super) fn is_ident_start(c: char) -> bool {
+fn is_ident_start(c: char) -> bool {
     c == '_' || c.is_alphabetic()
 }
 
 /// A character of an identifier after its first.
-pub(super) fn is_ident_continue(c: char) -> bool {
+fn is_ident_continue(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
 }
 
 /// A character of a raw identifier, after `r#`.
-pub(super) fn is_raw_ident_char(c: char) -> bool {
+fn is_raw_ident_char(c: char) -> bool {
     matches!(c, '.' | '+' | '-') || is_ident_continue(c)
+}
+
+/// Whether `text` is a plain identifier, keyword or not.
+pub(super) fn is_ident(text: &str) -> bool {
+    text.chars().next().is_some_and(is_ident_start) && text.chars().all(is_ident_continue)
+}
+
+/// Whether `text` can follow `r#` as a raw identifier.
+pub(super) fn is_raw_ident(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(is_raw_ident_char)
 }
 
 /// A cursor over the text being lexed: `at` is the byte offset of the next token or trivia,

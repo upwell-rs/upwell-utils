@@ -183,8 +183,8 @@ impl<'a> Structure<'a> {
         }
     }
 
-    /// What `Some(…)` holds: every token between its brackets, or `None` when `value` is not a
-    /// `Some(…)` with something inside.
+    /// What `Some(…)` holds: the value between its brackets, without a trailing comma, or `None`
+    /// when `value` is not a `Some(…)` of one value.
     pub(super) fn some_inner(&self, value: Value) -> Option<Value> {
         let first = value.first;
 
@@ -194,11 +194,10 @@ impl<'a> Structure<'a> {
 
         let close = self.closing(first.after(1)).ok()?;
         let inner = first.after(2);
+        let end = self.value_end(inner);
+        let only = end == close || (self.kind(end) == Some(Kind::Comma) && end.after(1) == close);
 
-        (inner < close && close.after(1) == value.end).then_some(Value {
-            first: inner,
-            end: close,
-        })
+        (inner < end && only && close.after(1) == value.end).then_some(Value { first: inner, end })
     }
 
     /// The tokens of `value`.
