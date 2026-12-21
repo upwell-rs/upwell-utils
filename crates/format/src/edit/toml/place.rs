@@ -5,7 +5,7 @@
 use super::layout::{Layout, Shape};
 use super::render::Spacing;
 use super::splice::{Insert, Splice};
-use super::statement::{Line, Marked, StatementId};
+use super::statement::{Line, Marked, StatementId, Step};
 
 impl<'d> Layout<'d> {
     /// Deletes statement `id` with the comment lines right above it. The lines above those, up
@@ -50,7 +50,7 @@ impl<'d> Layout<'d> {
 
     /// The line after the last statement that writes the node at `path` or a node below it:
     /// where a new table below it goes. The end of the document when there is none.
-    pub(super) fn end_of(&self, path: &[&str]) -> Line {
+    pub(super) fn end_of(&self, path: &[Step<'_>]) -> Line {
         self.ids()
             .rev()
             .map(|id| self.statement(id))
@@ -60,21 +60,21 @@ impl<'d> Layout<'d> {
 
     /// The last key-value entry of the table at `path`, of `shape`: the last of its dotted keys
     /// for a dotted table, the last in its section for the root or a `[header]` table.
-    pub(super) fn last_pair(&self, path: &[&str], shape: Shape) -> Option<StatementId> {
+    pub(super) fn last_pair(&self, path: &[Step<'_>], shape: Shape) -> Option<StatementId> {
         self.ids()
             .rev()
             .find(|&id| self.is_pair_of(id, path, shape))
     }
 
     /// The first of the dotted keys of the dotted table at `path`.
-    pub(super) fn first_dotted_pair(&self, path: &[&str]) -> Option<StatementId> {
+    pub(super) fn first_dotted_pair(&self, path: &[Step<'_>]) -> Option<StatementId> {
         self.ids()
             .find(|&id| self.is_pair_of(id, path, Shape::Dotted))
     }
 
     /// The spacing of the last key-value entry of the table at `path`, of `shape`, or the default
     /// when it has none.
-    pub(super) fn sibling_spacing(&self, path: &[&str], shape: Shape) -> Spacing<'d> {
+    pub(super) fn sibling_spacing(&self, path: &[Step<'_>], shape: Shape) -> Spacing<'d> {
         self.last_pair(path, shape)
             .and_then(|id| self.spacing(id))
             .unwrap_or_default()
@@ -83,7 +83,7 @@ impl<'d> Layout<'d> {
     /// Where `text`, a new key-value line of the root or the `[header]` table at `path`, goes:
     /// after its last entry, or after its header when it has none. A root with no entry gets it
     /// above the first header and the comments that belong to it, a blank line between them.
-    pub(super) fn pair_slot(&self, path: &[&str], text: String) -> (Line, Insert) {
+    pub(super) fn pair_slot(&self, path: &[Step<'_>], text: String) -> (Line, Insert) {
         let plain = Insert::plain(text);
         let first = self.ids().next();
 
@@ -110,7 +110,12 @@ impl<'d> Layout<'d> {
     /// Whether a key-value entry of the root or the `[header]` table at `path` may be written in
     /// place of statement `anchor` once the statements marked `gone` are deleted: whether the
     /// last header left above it is that table's.
-    pub(super) fn pair_fits_at(&self, path: &[&str], anchor: StatementId, gone: &Marked) -> bool {
+    pub(super) fn pair_fits_at(
+        &self,
+        path: &[Step<'_>],
+        anchor: StatementId,
+        gone: &Marked,
+    ) -> bool {
         let header = self
             .ids_before(anchor)
             .find(|&id| !gone.has(id) && self.statement(id).is_header());
@@ -131,7 +136,7 @@ impl<'d> Layout<'d> {
 
     /// Whether statement `id` is a key-value entry of the table at `path`, of `shape`: one of its
     /// dotted keys for a dotted table, one in its section for the root or a `[header]` table.
-    fn is_pair_of(&self, id: StatementId, path: &[&str], shape: Shape) -> bool {
+    fn is_pair_of(&self, id: StatementId, path: &[Step<'_>], shape: Shape) -> bool {
         let statement = self.statement(id);
 
         match shape {

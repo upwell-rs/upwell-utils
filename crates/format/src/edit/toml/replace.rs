@@ -1,59 +1,44 @@
-//! What replacing a table or an array of tables changes: its statements go, with the comments
-//! right above them, and the new node is written where its first line was. Comments above a
-//! blank line are not about what follows them, so they stay where they are.
+//! What replacing a table or an array of tables by a node of another kind changes: its
+//! statements go, with the comments right above them, and the new node is written where its
+//! first line was. Comments above a blank line are not about what follows them, so they stay
+//! where they are. An array of tables set to tables keeps the tables it has and is resized.
 
 use super::super::Value;
 use super::layout::{Layout, Shape};
-use super::render::{
-    Style, element_text, entry_table_text, is_tables, pair_text, table_text, writes_header,
-};
+use super::render::{Style, element_text, entry_table_text, pair_text, table_text};
 use super::set::{Refusal, dotted_entry};
 use super::splice::{Change, Insert, Splice};
-use super::statement::StatementId;
+use super::statement::{StatementId, Step, child, keys};
 
 /// What setting `key` of the table at `table`, a table or an array of tables of shape `old`, to
-/// `value` changes.
+/// `value` changes, when [`merge`](super::merge) does not merge `value` into it.
 pub(super) fn replace(
     layout: &Layout<'_>,
-    table: &[&str],
+    table: &[Step<'_>],
     key: &str,
     old: Shape,
     value: &Value,
 ) -> Result<Change, Refusal> {
-    let path: Vec<&str> = table.iter().copied().chain([key]).collect();
+    let path = child(table, key);
     let under = layout.under(&path);
     let first = under.first().copied().ok_or(Refusal::Unwritable)?;
     let mut splice = Splice::new(layout.line_count());
 
     match (old, value) {
-        (Shape::Tables(count), Value::Seq(items)) if is_tables(items) => {
-            tables(layout, &path, count, items, &under, &mut splice)?;
-        }
         (Shape::Dotted, _) => {
             let anchor = layout.first_dotted_pair(&path).ok_or(Refusal::Unwritable)?;
             let keys = path
                 .get(layout.statement(anchor).section_depth()..)
+                .map(keys)
                 .ok_or(Refusal::Unwritable)?;
             let spacing = layout.spacing(anchor).unwrap_or_default();
-            let text = pair_text(&spacing, keys, value, Style::Dotted)?;
+            let text = pair_text(&spacing, &keys, value, Style::Dotted)?;
 
             layout.drop_statements(&under, Some(anchor), &mut splice);
             layout.swap_statement(anchor, text, &mut splice);
         }
-        (Shape::Header, Value::Map(entries)) => {
-            let anchor = own_header(layout, &under, path.len())?;
-            let text = table_text(table, key, entries)?;
-
-            layout.drop_statements(&under, Some(anchor), &mut splice);
-
-            if writes_header(entries) {
-                write_body(layout, anchor, &text, &mut splice);
-            } else {
-                layout.swap_statement(anchor, text, &mut splice);
-            }
-        }
         (_, Value::Map(entries)) => {
-            let text = table_text(table, key, entries)?;
+            let text = table_text(&keys(table), key, entries)?;
 
             layout.drop_statements(&under, Some(first), &mut splice);
             layout.swap_statement(first, text, &mut splice);
@@ -78,21 +63,21 @@ pub(super) fn replace(
 /// last one, with the comments right above `anchor`.
 fn to_value(
     layout: &Layout<'_>,
-    path: &[&str],
+    path: &[Step<'_>],
     value: &Value,
     under: &[StatementId],
     anchor: StatementId,
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
-    let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
+    let ((key, _), table) = path.split_last().ok_or(Refusal::Unwritable)?;
     let shape = layout.shape(table).ok_or(Refusal::Unwritable)?;
 
     layout.drop_statements(under, Some(anchor), splice);
 
     match shape {
         Shape::Implicit => {
-            let (name, parents) = table.split_last().ok_or(Refusal::Unwritable)?;
-            let text = entry_table_text(parents, name, key, value)?;
+            let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
+            let text = entry_table_text(&keys(parents), name, key, value)?;
 
             layout.swap_statement(anchor, text, splice);
 
@@ -116,13 +101,13 @@ fn to_value(
 /// are deleted, else after its last entry with the comments right above `anchor`.
 fn into_table(
     layout: &Layout<'_>,
-    path: &[&str],
+    path: &[Step<'_>],
     value: &Value,
     under: &[StatementId],
     anchor: StatementId,
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
-    let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
+    let ((key, _), table) = path.split_last().ok_or(Refusal::Unwritable)?;
     let shape = layout.shape(table).ok_or(Refusal::Unwritable)?;
     let spacing = layout.sibling_spacing(table, shape);
     let text = pair_text(&spacing, &[key], value, Style::Header)?;
@@ -140,45 +125,38 @@ fn into_table(
     Ok(())
 }
 
-/// Replaces the array of tables at `path`, of `count` tables written by the statements `under`,
-/// with the tables `items`. Each table at an index both have keeps its `[[header]]` line, with
-/// the new entries below it; the tables past the end of `items` go, and new ones follow the last.
-fn tables(
+/// What resizing the array of tables at `path`, of `count` tables, to the tables `items`
+/// changes, once its tables at the indexes both have are set: its tables past the end of `items`
+/// go, and new ones follow its last.
+pub(super) fn resize(
     layout: &Layout<'_>,
-    path: &[&str],
+    path: &[Step<'_>],
     count: usize,
     items: &[Value],
-    under: &[StatementId],
-    splice: &mut Splice,
-) -> Result<(), Refusal> {
-    let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
+) -> Result<Change, Refusal> {
+    let ((key, _), table) = path.split_last().ok_or(Refusal::Unwritable)?;
+    let parents = keys(table);
     let added = items
         .iter()
         .skip(count)
         .filter_map(|item| match item {
-            Value::Map(entries) => Some(element_text(table, key, entries)),
+            Value::Map(entries) => Some(element_text(&parents, key, entries)),
             _ => None,
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let dropped: Vec<StatementId> = layout
+        .under(path)
+        .into_iter()
+        .filter(|&id| {
+            layout
+                .statement(id)
+                .index_at(path.len())
+                .is_some_and(|index| index >= items.len())
+        })
+        .collect();
+    let mut splice = Splice::new(layout.line_count());
 
-    for index in 0..count {
-        let element: Vec<StatementId> = under
-            .iter()
-            .copied()
-            .filter(|&id| layout.statement(id).index_at(path.len()) == Some(index))
-            .collect();
-
-        match items.get(index) {
-            Some(Value::Map(entries)) => {
-                let anchor = own_header(layout, &element, path.len())?;
-                let text = element_text(table, key, entries)?;
-
-                layout.drop_statements(&element, Some(anchor), splice);
-                write_body(layout, anchor, &text, splice);
-            }
-            _ => layout.drop_statements(&element, None, splice),
-        }
-    }
+    layout.drop_statements(&dropped, None, &mut splice);
 
     if !added.is_empty() {
         let insert = Insert::plain(added.join("\n")).spaced_before();
@@ -186,19 +164,7 @@ fn tables(
         splice.insert(layout.end_of(path), insert);
     }
 
-    Ok(())
-}
-
-/// Writes `text` but its first line, the header line `anchor` already has, below `anchor`.
-fn write_body(layout: &Layout<'_>, anchor: StatementId, text: &str, splice: &mut Splice) {
-    let body = text.split_once('\n').map_or("", |(_, body)| body);
-
-    if !body.is_empty() {
-        splice.insert(
-            layout.statement(anchor).lines.end,
-            Insert::plain(body.to_string()),
-        );
-    }
+    Ok(Change::Lines(splice))
 }
 
 /// The header, among the statements `under`, of the table at a path of `depth` keys.

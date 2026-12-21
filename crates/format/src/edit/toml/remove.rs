@@ -6,11 +6,11 @@ use super::layout::{Layout, Shape};
 use super::render::table_text;
 use super::set::{Refusal, parse_value};
 use super::splice::{Change, Insert, Splice};
-use super::statement::StatementId;
+use super::statement::{StatementId, Step, keys};
 
 /// What removing the node at the non-empty `path` of `layout` changes, or `None` when the
 /// document holds none there.
-pub(super) fn remove(layout: &Layout<'_>, path: &[&str]) -> Result<Option<Change>, Refusal> {
+pub(super) fn remove(layout: &Layout<'_>, path: &[Step<'_>]) -> Result<Option<Change>, Refusal> {
     let Some((_, parents)) = path.split_last() else {
         return Ok(None);
     };
@@ -20,7 +20,7 @@ pub(super) fn remove(layout: &Layout<'_>, path: &[&str]) -> Result<Option<Change
 
         match layout.shape(at) {
             Some(Shape::Header | Shape::Implicit | Shape::Dotted) => {}
-            Some(Shape::Inline) => return remove_inline(layout, at, &path[depth + 1..]),
+            Some(Shape::Inline) => return remove_inline(layout, at, &keys(&path[depth + 1..])),
             _ => return Ok(None),
         }
     }
@@ -32,7 +32,11 @@ pub(super) fn remove(layout: &Layout<'_>, path: &[&str]) -> Result<Option<Change
 }
 
 /// What removing the node at `path`, in the table at `parents`, changes.
-fn removed(layout: &Layout<'_>, path: &[&str], parents: &[&str]) -> Result<Change, Refusal> {
+fn removed(
+    layout: &Layout<'_>,
+    path: &[Step<'_>],
+    parents: &[Step<'_>],
+) -> Result<Change, Refusal> {
     let under = layout.under(path);
     let mut splice = Splice::new(layout.line_count());
 
@@ -46,7 +50,7 @@ fn removed(layout: &Layout<'_>, path: &[&str], parents: &[&str]) -> Result<Chang
 /// with its spacing.
 fn remove_inline(
     layout: &Layout<'_>,
-    at: &[&str],
+    at: &[Step<'_>],
     rest: &[&str],
 ) -> Result<Option<Change>, Refusal> {
     let (span, mut edited) = parse_value(layout, at)?;
@@ -67,7 +71,7 @@ fn remove_inline(
 /// would move into the table, else after the last table below the one that holds its lines.
 fn show_emptied(
     layout: &Layout<'_>,
-    table: &[&str],
+    table: &[Step<'_>],
     under: &[StatementId],
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
@@ -77,9 +81,9 @@ fn show_emptied(
         return Ok(());
     }
 
-    let (name, parents) = table.split_last().ok_or(Refusal::Unwritable)?;
+    let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
     let anchor = under.first().copied().ok_or(Refusal::Unwritable)?;
-    let text = table_text(parents, name, &[])?;
+    let text = table_text(&keys(parents), name, &[])?;
 
     if layout.header_fits_at(anchor, &layout.mark(under)) {
         splice.insert(layout.statement(anchor).lines.start, Insert::plain(text));

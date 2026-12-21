@@ -1,9 +1,13 @@
 use std::error::Error;
 
+use super::set::UNWRITABLE;
+use super::splice::{Change, Insert, Splice};
 use super::verify::{holds, lacks};
 use crate::edit::check::NOT_A_MAP;
 use crate::edit::{Document, Edit, Value};
 use crate::{FormatError, FormatErrorKind, Toml};
+
+mod properties;
 
 const FILE: &str = r#"# Settings for the app.
 
@@ -243,12 +247,12 @@ fn a_dotted_table_set_to_a_map_keeps_the_comments_above_it() {
 }
 
 #[test]
-fn a_table_replaced_by_fewer_entries_keeps_the_comments_of_what_it_drops_in_place() {
+fn a_table_set_to_fewer_entries_keeps_the_comments_of_what_it_drops_in_place() {
     let source = "[a]\nx=1\ny=2\n\n# k\n\n[a.c]\nz=1\n[d]\n";
 
     let written = edited(source, vec![Op::Set("a", map(vec![("x", Value::Int(2))]))]);
 
-    assert_eq!(written, "[a]\nx = 2\n\n# k\n\n[d]\n");
+    assert_eq!(written, "[a]\nx=2\n\n# k\n\n[d]\n");
 }
 
 #[test]
@@ -263,8 +267,8 @@ fn a_shorter_array_of_tables_keeps_the_comments_of_the_tables_it_drops_in_place(
         vec![Op::Set("s", first)],
     );
 
-    assert_eq!(split, "[[s]]\nu = 3\n\n# k2\n\n[t]\nx=1\n");
-    assert_eq!(nested, "[[s]]\nu = 3\n\n# k\n\n# k2\n\n[d]\n");
+    assert_eq!(split, "[[s]]\nu=3\n\n# k2\n\n[t]\nx=1\n");
+    assert_eq!(nested, "[[s]]\nu=3\n\n# k\n\n# k2\n\n[d]\n");
 }
 
 #[test]
@@ -316,7 +320,7 @@ fn a_longer_array_of_tables_adds_its_new_tables_after_its_last() {
 
     let written = edited(source, vec![Op::Set("s", servers)]);
 
-    assert_eq!(written, "[[s]]\nu = 1\n\n[[s]]\nu = 2\n[t]\n");
+    assert_eq!(written, "[[s]]\nu = 1 # one\n\n[[s]]\nu = 2\n[t]\n");
 }
 
 #[test]
@@ -348,13 +352,13 @@ fn a_shorter_array_of_tables_keeps_the_comments_of_the_tables_it_drops() {
 }
 
 #[test]
-fn a_table_replaced_by_a_table_keeps_the_comments_of_its_other_sections() {
+fn a_table_set_to_a_table_keeps_the_comments_of_its_other_sections() {
     let source = "[a]\nx=1\n[b]\ny=1\n\n# keep\n\n[a.c]\nz=1\n[d]\n";
     let a = map(vec![("x", Value::Int(2))]);
 
     let written = edited(source, vec![Op::Set("a", a)]);
 
-    assert_eq!(written, "[a]\nx = 2\n[b]\ny=1\n\n# keep\n\n[d]\n");
+    assert_eq!(written, "[a]\nx=2\n[b]\ny=1\n\n# keep\n\n[d]\n");
 }
 
 /// The dotted table of the TOML spec's own example, with a `[header]` sub-table below it.
@@ -502,7 +506,7 @@ fn an_array_of_tables_stays_one() {
 }
 
 #[test]
-fn a_replaced_table_keeps_its_header_and_place() {
+fn a_table_set_to_a_table_keeps_its_header_and_place() {
     let server = map(vec![
         ("x", Value::Int(1)),
         ("sub", map(vec![("y", Value::Int(2))])),
@@ -599,131 +603,113 @@ fn malformed_text_is_a_syntax_error_with_a_location_and_no_source() {
     assert!(error.source().is_none());
 }
 
-/// Documents whose every non-blank line names, in a comment, the node it belongs to (`#a.b`),
-/// or `#free` for a comment that belongs to none, so a test can tell which lines an edit may
-/// touch: split dotted tables, implicit parents, tables out of order, arrays of tables split by
-/// other tables, multi-line values, inline tables, dotted tables with `[header]` and `[[array]]`
-/// sub-tables (the TOML spec's `fruit` example, a sub-table written before its parent's header,
-/// and implicit tables and arrays of tables below dotted ones), and comments at the start and
-/// the end.
-const TAGGED: [&str; 11] = [
-    "#free top\n\nb.c = 1 #b.c\n\n#free one\n\nz = 4 #z\n\n#free two\n\n#b.d about\nb.d = 3 #b.d\nw = 1 #w\n",
-    "x = 1 #x\n\n#free\n\n#a.b about\n[a.b] #a.b\nc = 1 #a.b.c\n[t] #t\ny = 1 #t.y\nq.r = 2 #t.q.r\n\n#free\n\n[a.d] #a.d\ne = 1 #a.d.e\n#free end\n",
-    "#free\n\n[[s]] #s\nu = 1 #s.u\n\n#free\n\n[[s.x]] #s.x\ny = 1 #s.x.y\n\n[t] #t\nk = 1 #t.k\n\n#free\n\n[[s]] #s\nu = 2 #s.u\n[d] #d\n",
-    "#a top\n#a about\n[a] #a\nx = 1 #a.x\n  d.e = 2 #a.d.e\ni = { m = 1, n = 2 } #a.i\n\n[a.sub] #a.sub\nz = 3 #a.sub.z\n[r] #r\n#r.v about\nv = [ #r.v\n  1, #r.v\n  2, #r.v\n] #r.v\n#free end",
-    "[p.q] #p.q\nk = 1 #p.q.k\n\n#free\n\n[p] #p\nj = 2 #p.j\n\n#free\n\n[p.r] #p.r\n",
-    "[fruit] #fruit\napple.color = \"red\" #fruit.apple.color\n\n#free\n\n#fruit.apple.texture about\n[fruit.apple.texture] #fruit.apple.texture\nsmooth = true #fruit.apple.texture.smooth\n[[fruit.apple.seeds]] #fruit.apple.seeds\nn = 1 #fruit.apple.seeds.n\n[veg] #veg\nk = 1 #veg.k\n",
-    "a.b = 1 #a.b\nz = 1 #z\n[[a.s]] #a.s\nu = 1 #a.s.u\n[a.c] #a.c\nx = 1 #a.c.x\n[t] #t\nk = 1 #t.k\n",
-    "[t.a.c] #t.a.c\nx = 1 #t.a.c.x\n\n#free\n\n[t] #t\na.b = 1 #t.a.b\n[u] #u\n",
-    "[fruit] #fruit\napple.color = 1 #fruit.apple.color\n[fruit.apple.x.y] #fruit.apple.x.y\nk = 1 #fruit.apple.x.y.k\n",
-    "[t.a.b.c] #t.a.b.c\nx = 1 #t.a.b.c.x\n[t] #t\na.b.y = 1 #t.a.b.y\n  a.q = 2 #t.a.q\n[u] #u\n",
-    "a.b.c = 1 #a.b.c\n[[a.b.s]] #a.b.s\nu = 1 #a.b.s.u\n[[a.b.s]] #a.b.s\nu = 2 #a.b.s.u\n[a.b.t] #a.b.t\n",
-];
+#[test]
+fn a_table_set_to_a_map_merges_into_it_and_keeps_the_comments_of_what_it_keeps() {
+    let written = edited(
+        "[a]\nx=1  # port\ny=2\n",
+        vec![Op::Set("a", map(vec![("x", Value::Int(2))]))],
+    );
 
-/// The node `line` names, when it names one.
-fn tag(line: &str) -> Option<&str> {
-    let (_, comment) = line.split_once('#')?;
-
-    comment.split_whitespace().next()
+    assert_eq!(written, "[a]\nx=2  # port\n");
 }
 
-/// Whether `tag` names the node at `path` or a node below it.
-fn tag_under(tag: &str, path: &[&str]) -> bool {
-    let keys: Vec<&str> = tag.split('.').collect();
+#[test]
+fn a_table_set_to_a_map_merges_into_its_sub_tables_too() {
+    let source = "[a]\nx = 1\n\n# about b\n[a.b]\ny = 1  # y\nz = 2\n\n# about c\n[a.c]\nw = 1\n";
+    let a = map(vec![
+        ("x", Value::Int(1)),
+        ("b", map(vec![("y", Value::Int(3)), ("n", Value::Int(4))])),
+    ]);
 
-    keys.starts_with(path)
+    let written = edited(source, vec![Op::Set("a", a)]);
+
+    assert_eq!(
+        written,
+        "[a]\nx = 1\n\n# about b\n[a.b]\ny = 3  # y\nn = 4\n"
+    );
 }
 
-/// The lines of `text` that name a node not at or below `path`, blank lines dropped.
-fn others(text: &str, path: &[&str]) -> Vec<String> {
-    text.lines()
-        .filter(|line| tag(line).is_some_and(|tag| !tag_under(tag, path)))
-        .map(str::to_string)
-        .collect()
+#[test]
+fn a_dotted_table_set_to_a_map_merges_into_it() {
+    let b = map(vec![("c", Value::Int(3)), ("e", Value::Int(4))]);
+
+    let written = edited("b.c = 1  # c\nb.d = 2\n", vec![Op::Set("b", b)]);
+
+    assert_eq!(written, "b.c = 3  # c\nb.e = 4\n");
 }
 
-/// The lines of `text` but those that name the node at `path` or a node below it.
-fn without(text: &str, path: &[&str]) -> Vec<String> {
-    text.lines()
-        .filter(|line| !tag(line).is_some_and(|tag| tag_under(tag, path)))
-        .map(str::to_string)
-        .collect()
+/// An array of tables whose tables both have comments of their own.
+const SERVERS: &str =
+    "# servers\n[[s]]\nu = 1  # one\nv = 1\n\n# two\n[[s]]\nu = 2  # second\n[t]\n";
+
+#[test]
+fn an_array_of_tables_set_to_fewer_tables_merges_the_ones_it_keeps() {
+    let servers = Value::Seq(vec![map(vec![("u", Value::Int(5))])]);
+
+    let written = edited(SERVERS, vec![Op::Set("s", servers)]);
+
+    assert_eq!(written, "# servers\n[[s]]\nu = 5  # one\n[t]\n");
 }
 
-/// What a node of a fixture is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Node {
-    /// A value, an inline table included.
-    Value,
-    /// A table that is not inline.
-    Table,
-    /// An array of tables.
-    Tables,
+#[test]
+fn an_array_of_tables_set_to_more_tables_merges_the_ones_it_has_and_adds_the_rest() {
+    let servers = Value::Seq(vec![
+        map(vec![("u", Value::Int(1)), ("v", Value::Int(1))]),
+        map(vec![("u", Value::Int(7))]),
+        map(vec![("u", Value::Int(3))]),
+    ]);
+
+    let written = edited(SERVERS, vec![Op::Set("s", servers)]);
+
+    assert_eq!(
+        written,
+        "# servers\n[[s]]\nu = 1  # one\nv = 1\n\n# two\n[[s]]\nu = 7  # second\n\n[[s]]\nu = 3\n[t]\n"
+    );
 }
 
-/// The key path of every node of `source` that an edit can name, parents first, and what each
-/// is.
-fn paths(source: &str) -> Vec<(Vec<String>, Node)> {
-    fn walk(table: &toml_edit::Table, at: &[String], found: &mut Vec<(Vec<String>, Node)>) {
-        for (key, item) in table.iter() {
-            let path: Vec<String> = at.iter().cloned().chain([key.to_string()]).collect();
-            let node = match item {
-                toml_edit::Item::Table(_) => Node::Table,
-                toml_edit::Item::ArrayOfTables(_) => Node::Tables,
-                _ => Node::Value,
-            };
+#[test]
+fn an_inline_table_set_to_a_map_merges_into_it() {
+    let written = edited(
+        "t = { a = 1, b = 2 }\n",
+        vec![Op::Set("t", map(vec![("a", Value::Int(3))]))],
+    );
 
-            found.push((path.clone(), node));
+    assert_eq!(written, "t = { a = 3 }\n");
+}
 
-            if let toml_edit::Item::Table(child) = item {
-                walk(child, &path, found);
-            }
-        }
-    }
+/// The after-edit check refuses a change that writes the value in another table than the one
+/// the edit names, and leaves the document as it was.
+#[test]
+fn an_edit_whose_change_writes_into_another_table_is_refused() {
+    let source = "[a]\nx = 1\n\n[b]\ny = 2\n";
+    let path = ["a", "z"];
+    let value = Value::Int(3);
+    let mut document = Toml::open(source).expect("the fixture opens");
 
-    let document = source
-        .parse::<toml_edit::DocumentMut>()
-        .expect("the fixture opens");
-    let mut found = Vec::new();
+    let error = document
+        .edit(
+            &path,
+            |layout| {
+                let mut splice = Splice::new(layout.line_count());
 
-    walk(document.as_table(), &[], &mut found);
+                splice.insert(layout.end(), Insert::plain("z = 3\n".to_string()));
 
-    found
+                Ok(Some(Change::Lines(splice)))
+            },
+            |edited| holds(edited, &path, &value),
+        )
+        .expect_err("the misplaced change is refused");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+    assert_eq!(error.path(), Some("a.z"));
+    assert_eq!(error.reason(), Some(UNWRITABLE));
+    assert!(error.source().is_none());
+    assert_eq!(document.finish().expect("the document writes"), source);
 }
 
 /// The tree `text` reads as.
 fn tree(text: &str) -> ::toml::Table {
     text.parse().expect("the edited text is TOML")
-}
-
-/// `table` without the node at the non-empty `path`.
-fn tree_without(mut table: ::toml::Table, path: &[&str]) -> ::toml::Table {
-    let (last, parents) = path.split_last().expect("a non-empty path");
-    let parent = parents.iter().fold(&mut table, |current, key| {
-        current
-            .get_mut(*key)
-            .and_then(::toml::Value::as_table_mut)
-            .expect("a parent table")
-    });
-
-    parent.remove(*last);
-
-    table
-}
-
-/// `table` with the node at the non-empty `path`, whose parents are tables, set to `value`.
-fn tree_with(mut table: ::toml::Table, path: &[&str], value: ::toml::Value) -> ::toml::Table {
-    let (last, parents) = path.split_last().expect("a non-empty path");
-    let parent = parents.iter().fold(&mut table, |current, key| {
-        current
-            .get_mut(*key)
-            .and_then(::toml::Value::as_table_mut)
-            .expect("a parent table")
-    });
-
-    parent.insert((*last).to_string(), value);
-
-    table
 }
 
 /// The value of the node at `path` of `text`, as an edit writes it.
@@ -759,125 +745,4 @@ fn applied(source: &str, ops: &[Op<'_>]) -> String {
     }
 
     document.finish().expect("the document writes")
-}
-
-/// Removing a node, removing it and setting it again, and setting it to its own value each leave
-/// every line of every other node, and every comment of none, as it was and in its order, and
-/// the edited text reads as the tree with the edit made.
-#[test]
-fn an_edit_leaves_every_line_of_every_other_node_in_place() {
-    for source in TAGGED {
-        for (path, _) in paths(source) {
-            let dotted = path.join(".");
-            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
-            let value = value_at(source, &keys);
-            let cases = [
-                vec![Op::Remove(&dotted)],
-                vec![Op::Remove(&dotted), Op::Set(&dotted, value.clone())],
-                vec![Op::Set(&dotted, value)],
-            ];
-
-            for (case, ops) in cases.iter().enumerate() {
-                let written = applied(source, ops);
-                let expected = match case {
-                    0 => tree_without(tree(source), &keys),
-                    _ => tree(source),
-                };
-
-                assert_eq!(tree(&written), expected, "{dotted} #{case}:\n{written}");
-                assert_eq!(
-                    others(&written, &keys),
-                    others(source, &keys),
-                    "{dotted} #{case}:\n{written}"
-                );
-                assert!(
-                    !written.starts_with('\n') || source.starts_with('\n'),
-                    "{dotted} #{case}:\n{written}"
-                );
-            }
-        }
-    }
-}
-
-/// Setting a value changes its own lines only: every other line, blank ones included, stays
-/// byte for byte.
-#[test]
-fn setting_a_value_leaves_every_other_line_as_it_was() {
-    for source in TAGGED {
-        for (path, node) in paths(source) {
-            if node != Node::Value {
-                continue;
-            }
-
-            let dotted = path.join(".");
-            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
-            let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
-
-            assert_eq!(
-                value_at(&written, &keys),
-                Value::Int(7),
-                "{dotted}:\n{written}"
-            );
-            assert_eq!(
-                without(&written, &keys),
-                without(source, &keys),
-                "{dotted}:\n{written}"
-            );
-        }
-    }
-}
-
-/// Setting any node, a table or an array of tables included, to a plain value leaves every line
-/// of every other node, and every comment of none, in place, and the edited text reads as the
-/// tree with the node replaced.
-#[test]
-fn setting_every_node_to_a_value_leaves_every_other_node_in_place() {
-    for source in TAGGED {
-        for (path, _) in paths(source) {
-            let dotted = path.join(".");
-            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
-            let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
-
-            assert_eq!(
-                tree(&written),
-                tree_with(tree(source), &keys, ::toml::Value::Integer(7)),
-                "{dotted}:\n{written}"
-            );
-            assert_eq!(
-                others(&written, &keys),
-                others(source, &keys),
-                "{dotted}:\n{written}"
-            );
-        }
-    }
-}
-
-/// Adding a key to any table, the root included, adds only that key: every tagged line stays
-/// in its order, and the edited text reads as the tree with the key added.
-#[test]
-fn adding_a_key_to_every_table_leaves_every_other_node_in_place() {
-    for source in TAGGED {
-        let tables = paths(source)
-            .into_iter()
-            .filter(|(_, node)| *node == Node::Table)
-            .map(|(path, _)| path);
-
-        for table in std::iter::once(Vec::new()).chain(tables) {
-            let path: Vec<String> = table.into_iter().chain(["added".to_string()]).collect();
-            let dotted = path.join(".");
-            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
-            let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
-
-            assert_eq!(
-                tree(&written),
-                tree_with(tree(source), &keys, ::toml::Value::Integer(7)),
-                "{dotted}:\n{written}"
-            );
-            assert_eq!(
-                others(&written, &keys),
-                others(source, &keys),
-                "{dotted}:\n{written}"
-            );
-        }
-    }
 }

@@ -1,4 +1,5 @@
-//! Edits inside an inline table (`{ a = 1 }`), which keep its spacing.
+//! Edits inside an inline table (`{ a = 1 }`), which keep its spacing. A map set onto an inline
+//! table merges into it key by key.
 
 use toml_edit::{InlineTable, RawString, Value as TomlValue};
 
@@ -6,6 +7,7 @@ use super::super::check::Fault;
 use super::super::{Value, tree};
 use super::render::inline;
 use super::set::Refusal;
+use super::verify::value_holds;
 
 /// Sets the node at the non-empty `path` below the inline table `table` to `value`, creating
 /// missing tables.
@@ -53,18 +55,58 @@ pub(super) fn remove(table: &mut TomlValue, path: &[&str]) -> bool {
     remove_from(table, last)
 }
 
-/// Sets `key` of `table` to `value`: in place, keeping the spacing around it, when the table
-/// holds it, else as a new last entry.
+/// Merges `entries` into `table` key by key: a key it holds is set in place, a new key goes
+/// after its last entry, and a key `entries` lacks is removed.
+pub(super) fn merge(table: &mut InlineTable, entries: &[(String, Value)]) -> Result<(), Fault> {
+    let stale: Vec<String> = table
+        .iter()
+        .map(|(key, _)| key)
+        .filter(|key| entries.iter().all(|(new, _)| new != key))
+        .map(str::to_string)
+        .collect();
+
+    for (key, value) in entries {
+        set_in(table, key, value)?;
+    }
+
+    for key in stale {
+        remove_from(table, &key);
+    }
+
+    Ok(())
+}
+
+/// Sets `key` of `table` to `value`: in place when the table holds it, else as a new last entry.
 fn set_in(table: &mut InlineTable, key: &str, value: &Value) -> Result<(), Fault> {
-    let mut new = inline(value)?;
+    match table.get_mut(key) {
+        Some(old) => replace_in(old, value),
+        None => append_to(table, key, value),
+    }
+}
 
-    if let Some(old) = table.get_mut(key) {
-        *new.decor_mut() = std::mem::take(old.decor_mut());
-        *old = new;
-
+/// Sets the entry `old` to `value`, keeping the spacing around it: unchanged when it holds
+/// `value`, merged into when both are tables.
+fn replace_in(old: &mut TomlValue, value: &Value) -> Result<(), Fault> {
+    if value_holds(old, value) {
         return Ok(());
     }
 
+    if let (TomlValue::InlineTable(table), Value::Map(entries)) = (&mut *old, value) {
+        return merge(table, entries);
+    }
+
+    let mut new = inline(value)?;
+
+    *new.decor_mut() = std::mem::take(old.decor_mut());
+    *old = new;
+
+    Ok(())
+}
+
+/// Adds `key` = `value` to `table`, which does not hold `key`, after its last entry, with the
+/// space before the closing brace.
+fn append_to(table: &mut InlineTable, key: &str, value: &Value) -> Result<(), Fault> {
+    let new = inline(value)?;
     let closing = take_closing_space(table);
 
     table.insert(key, new);

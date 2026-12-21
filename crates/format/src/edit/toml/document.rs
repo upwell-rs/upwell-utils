@@ -5,9 +5,11 @@ use toml_edit::Document as Parsed;
 use super::super::check::{check_at, root_replaced};
 use super::super::{Document, Edit, Value};
 use super::layout::Layout;
+use super::merge::{planned, set};
 use super::remove::remove;
-use super::set::{Refusal, set};
+use super::set::Refusal;
 use super::splice::Change;
+use super::statement::steps;
 use super::verify::{holds, lacks};
 use crate::{Format, FormatError, Location, Toml};
 
@@ -31,10 +33,20 @@ impl Edit for Toml {
 /// A removed node takes its lines with it, and the comments right above each of them. Comments
 /// above a blank line are not about what follows, so they stay where they are. A table that a
 /// removal leaves empty, and that has no header of its own, gets one, so it still reads as a
-/// table. A table replaced by another keeps the place of its header and the comments above it; a
-/// table replaced by a value is written in its place when its table reaches there, else after
-/// the last entry of its table with the comments right above it; in a dotted table, as a dotted
-/// key after its last one.
+/// table.
+///
+/// A map set onto a table, of any style, merges into it key by key: a key both have is set in
+/// place, merged the same way when both are tables, so its lines and comments stay; a key only
+/// the map has is added as a new key is; a key only the table has is removed as a removed node
+/// is. An array of tables set to tables merges table by table, by index; its tables past the new
+/// end are removed, and new ones follow its last. A value set to what it already holds stays as
+/// it is written.
+///
+/// A node set to one of another kind is replaced: a table by a value, a value by a table, an
+/// array of tables by a plain array or a table. A table replaced by a table keeps the place of
+/// its first line and the comments above it; a table replaced by a value is written in its place
+/// when its table reaches there, else after the last entry of its table with the comments right
+/// above it; in a dotted table, as a dotted key after its last one.
 ///
 /// Every edit is checked once written: the edited text must parse and hold the new value at the
 /// edited path, or no node there after a removal. An edit that fails the check is refused and
@@ -63,16 +75,24 @@ impl TomlDocument {
     /// Makes the change that `plan` finds for the edit at `path`, if any, and parses the edited
     /// text. A change the parser refuses, or whose text `made` finds does not read as the edit,
     /// is not made. `false` when `plan` finds none.
-    fn edit(
+    pub(super) fn edit(
         &mut self,
         path: &[&str],
         plan: impl FnOnce(&Layout<'_>) -> Result<Option<Change>, Refusal>,
         made: impl FnOnce(&Parsed<String>) -> bool,
     ) -> Result<bool, FormatError> {
-        let edited = Layout::of(&self.document)
-            .ok_or(Refusal::Unwritable)
-            .and_then(|layout| Ok(plan(&layout)?.map(|change| change.apply(&layout))))
-            .map_err(|refusal| refusal.into_error(path))?;
+        self.write(path, |document| planned(document, plan), made)
+    }
+
+    /// Writes the text that `edit` makes of the document for the edit at `path`, if any, as
+    /// [`edit`](Self::edit) makes a change.
+    fn write(
+        &mut self,
+        path: &[&str],
+        edit: impl FnOnce(&Parsed<String>) -> Result<Option<String>, Refusal>,
+        made: impl FnOnce(&Parsed<String>) -> bool,
+    ) -> Result<bool, FormatError> {
+        let edited = edit(&self.document).map_err(|refusal| refusal.into_error(path))?;
         let Some(edited) = edited else {
             return Ok(false);
         };
@@ -96,9 +116,9 @@ impl Document for TomlDocument {
             return Err(root_replaced(Toml::ID));
         }
 
-        self.edit(
+        self.write(
             path,
-            |layout| set(layout, path, value).map(Some),
+            |document| set(document, path, value).map(Some),
             |document| holds(document, path, value),
         )?;
 
@@ -112,7 +132,7 @@ impl Document for TomlDocument {
 
         self.edit(
             path,
-            |layout| remove(layout, path),
+            |layout| remove(layout, &steps(path)),
             |document| lacks(document, path),
         )
     }

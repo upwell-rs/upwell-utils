@@ -45,7 +45,7 @@ fn item_holds(item: &Item, value: &Value) -> bool {
 }
 
 /// Whether the value `toml` holds `value`.
-fn value_holds(toml: &TomlValue, value: &Value) -> bool {
+pub(super) fn value_holds(toml: &TomlValue, value: &Value) -> bool {
     match (toml, value) {
         (TomlValue::Boolean(boolean), Value::Bool(expected)) => boolean.value() == expected,
         (TomlValue::Integer(int), Value::Int(expected)) => i128::from(*int.value()) == *expected,

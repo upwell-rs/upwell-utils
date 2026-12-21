@@ -132,7 +132,7 @@ pub(super) fn element_text(
 
 /// Whether a `[header]` table of `entries` writes a header of its own: unless it holds only
 /// tables.
-pub(super) fn writes_header(entries: &[(String, Value)]) -> bool {
+fn writes_header(entries: &[(String, Value)]) -> bool {
     entries.is_empty()
         || entries
             .iter()

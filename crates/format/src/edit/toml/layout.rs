@@ -115,15 +115,20 @@ impl<'d> Layout<'d> {
     }
 
     /// The ids of the statements that write the node at `path` or a node below it.
-    pub(super) fn under(&self, path: &[&str]) -> Vec<StatementId> {
+    pub(super) fn under(&self, path: &[Step<'_>]) -> Vec<StatementId> {
         self.ids()
             .filter(|&id| self.statement(id).under(path))
             .collect()
     }
 
     /// What the node at `path` is, or `None` when the document has none there. A path through
-    /// a value or an array of tables finds none.
-    pub(super) fn shape(&self, path: &[&str]) -> Option<Shape> {
+    /// a value, or through an array of tables by a step with no index, finds none; a table of an
+    /// array of tables is a `[header]` table.
+    pub(super) fn shape(&self, path: &[Step<'_>]) -> Option<Shape> {
+        if path.last().is_some_and(|(_, index)| index.is_some()) {
+            return self.table(path).map(|_| Shape::Header);
+        }
+
         let Some(item) = self.item(path) else {
             return path.is_empty().then_some(Shape::Root);
         };
@@ -141,17 +146,19 @@ impl<'d> Layout<'d> {
     }
 
     /// The number of entries of the table at `path`.
-    pub(super) fn entries(&self, path: &[&str]) -> usize {
-        let table = match self.item(path) {
-            Some(item) => item.as_table(),
-            None => path.is_empty().then_some(self.root),
-        };
+    pub(super) fn entries(&self, path: &[Step<'_>]) -> usize {
+        self.table(path).map_or(0, |table| table.iter().count())
+    }
 
-        table.map_or(0, |table| table.iter().count())
+    /// The keys of the table at `path`, in the order the document holds them.
+    pub(super) fn keys(&self, path: &[Step<'_>]) -> Vec<&'d str> {
+        self.table(path)
+            .map(|table| table.iter().map(|(key, _)| key).collect())
+            .unwrap_or_default()
     }
 
     /// The place in the text of the value at `path`.
-    pub(super) fn value_span(&self, path: &[&str]) -> Option<Range<usize>> {
+    pub(super) fn value_span(&self, path: &[Step<'_>]) -> Option<Range<usize>> {
         self.item(path)?.as_value()?.span()
     }
 
@@ -203,16 +210,32 @@ impl<'d> Layout<'d> {
         ))
     }
 
-    /// The item at the non-empty `path`, found through tables only.
-    fn item(&self, path: &[&str]) -> Option<&'d Item> {
-        let (last, parents) = path.split_last()?;
-        let mut table = self.root;
+    /// The item at the non-empty `path`, whose last step has no index, found through tables
+    /// only.
+    fn item(&self, path: &[Step<'_>]) -> Option<&'d Item> {
+        let ((last, index), parents) = path.split_last()?;
 
-        for segment in parents {
-            table = table.get(segment)?.as_table()?;
+        if index.is_some() {
+            return None;
         }
 
-        table.get(last)
+        self.table(parents)?.get(last)
+    }
+
+    /// The table, not inline, at `path`: the root for an empty one.
+    fn table(&self, path: &[Step<'_>]) -> Option<&'d Table> {
+        let mut table = self.root;
+
+        for &(key, index) in path {
+            let item = table.get(key)?;
+
+            table = match index {
+                None => item.as_table()?,
+                Some(index) => item.as_array_of_tables()?.get(index)?,
+            };
+        }
+
+        Some(table)
     }
 
     /// Adds the statements of `table`, at `steps`, whose section is that of the table at the

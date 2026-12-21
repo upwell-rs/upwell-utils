@@ -3,9 +3,25 @@
 
 use std::ops::Range;
 
-/// A step from a table to a table it holds: the key, borrowed from the parsed document, and the
-/// index when the key holds an array of tables.
+/// A step from a table to a node it holds: the key, borrowed from the parsed document or the
+/// edit, and the index when the key holds an array of tables. In the path of an edit, a step
+/// with no index names the whole array, a step with one a single table of it.
 pub(super) type Step<'d> = (&'d str, Option<usize>);
+
+/// The path `keys`, through no array of tables.
+pub(super) fn steps<'p>(keys: &[&'p str]) -> Vec<Step<'p>> {
+    keys.iter().map(|&key| (key, None)).collect()
+}
+
+/// The keys of `path`, without the indexes.
+pub(super) fn keys<'p>(path: &[Step<'p>]) -> Vec<&'p str> {
+    path.iter().map(|&(key, _)| key).collect()
+}
+
+/// The path `path` with `key` added.
+pub(super) fn child<'p>(path: &[Step<'p>], key: &'p str) -> Vec<Step<'p>> {
+    path.iter().copied().chain([(key, None)]).collect()
+}
 
 /// A line of the document, counted from 0. The line count names the end of the document.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -126,21 +142,23 @@ impl<'d> Statement<'d> {
         self.section
     }
 
-    /// Whether it writes the node at `path` or a node below it.
-    pub(super) fn under(&self, path: &[&str]) -> bool {
+    /// Whether it writes the node at `path` or a node below it. A step of `path` with no index
+    /// takes in every table of an array of tables.
+    pub(super) fn under(&self, path: &[Step<'_>]) -> bool {
         self.steps.len() >= path.len()
-            && self.steps.iter().zip(path).all(|((key, _), at)| key == at)
-    }
-
-    /// Whether it lies in the section of the table at `path`, which is not inside an array of
-    /// tables.
-    pub(super) fn in_section_of(&self, path: &[&str]) -> bool {
-        self.section == path.len()
             && self
                 .steps
                 .iter()
                 .zip(path)
-                .all(|((key, index), at)| index.is_none() && key == at)
+                .all(|((key, index), (at, at_index))| {
+                    key == at && (at_index.is_none() || index == at_index)
+                })
+    }
+
+    /// Whether it lies in the section of the table at `path`, a table of an array of tables
+    /// only when `path` names it by its index.
+    pub(super) fn in_section_of(&self, path: &[Step<'_>]) -> bool {
+        self.section == path.len() && self.steps.iter().zip(path).all(|(step, at)| step == at)
     }
 
     /// Whether it is a header.
@@ -148,15 +166,15 @@ impl<'d> Statement<'d> {
         matches!(self.kind, Kind::Header)
     }
 
-    /// Whether it is the header of the table at `path`, which is not inside an array of tables.
-    pub(super) fn is_header_of(&self, path: &[&str]) -> bool {
+    /// Whether it is the header of the table at `path`.
+    pub(super) fn is_header_of(&self, path: &[Step<'_>]) -> bool {
         self.is_header() && self.steps.len() == path.len() && self.in_section_of(path)
     }
 
     /// Whether it is a key-value entry of the dotted table at `path`, written as dotted keys in
     /// the section of a table above it; an entry in the section of a `[header]` sub-table of the
     /// dotted table is not.
-    pub(super) fn is_dotted_pair_of(&self, path: &[&str]) -> bool {
+    pub(super) fn is_dotted_pair_of(&self, path: &[Step<'_>]) -> bool {
         !self.is_header() && self.section < path.len() && self.under(path)
     }
 
