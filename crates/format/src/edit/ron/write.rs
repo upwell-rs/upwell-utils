@@ -1,49 +1,35 @@
-//! A [`Value`] as the RON text an edit writes: `ron`'s pretty form, with a null as `None`.
+//! A [`Value`] as the RON text an edit writes: `ron`'s pretty form, with a null as `None`, and
+//! the text of a scalar written in place of a character, a unit variant or a map key.
 
 use ron::ser::PrettyConfig;
-use serde::ser::{Error, SerializeMap, SerializeSeq};
-use serde::{Serialize, Serializer};
 
+use super::lex::{is_ident_continue, is_ident_start};
 use crate::edit::Value;
+
+/// The identifiers `ron` reads as something other than a name: a boolean, `None`, `Some` or a
+/// special float.
+const KEYWORDS: &[&str] = &[
+    "true", "false", "None", "Some", "inf", "inff32", "inff64", "NaN", "NaNf32", "NaNf64",
+];
 
 /// `value` as `ron` writes it pretty-printed, or `None` when `ron` cannot write it.
 pub(super) fn render(value: &Value) -> Option<String> {
-    ron::ser::to_string_pretty(&Written(value), PrettyConfig::default()).ok()
+    ron::ser::to_string_pretty(&value.nulls_as_none(), PrettyConfig::default()).ok()
 }
 
-/// A [`Value`] that serializes a null as `None`, which RON reads back as a null.
-struct Written<'a>(&'a Value);
+/// `text` as a character literal, when it is one character.
+pub(super) fn char_literal(text: &str) -> Option<String> {
+    let mut chars = text.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
 
-impl Serialize for Written<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            Value::Null => serializer.serialize_none(),
-            Value::Bool(value) => serializer.serialize_bool(*value),
-            Value::Int(value) => match (i64::try_from(*value), u64::try_from(*value)) {
-                (Ok(int), _) => serializer.serialize_i64(int),
-                (_, Ok(int)) => serializer.serialize_u64(int),
-                _ => Err(S::Error::custom("an integer outside i64 and u64")),
-            },
-            Value::Float(value) => serializer.serialize_f64(*value),
-            Value::Str(value) => serializer.serialize_str(value),
-            Value::Seq(items) => {
-                let mut seq = serializer.serialize_seq(Some(items.len()))?;
+    ron::to_string(&c).ok()
+}
 
-                for item in items {
-                    seq.serialize_element(&Written(item))?;
-                }
-
-                seq.end()
-            }
-            Value::Map(entries) => {
-                let mut map = serializer.serialize_map(Some(entries.len()))?;
-
-                for (key, item) in entries {
-                    map.serialize_entry(key, &Written(item))?;
-                }
-
-                map.end()
-            }
-        }
-    }
+/// Whether `text` is a plain identifier that `ron` reads as a name, such as a unit variant's.
+pub(super) fn is_name(text: &str) -> bool {
+    text.chars().next().is_some_and(is_ident_start)
+        && text.chars().all(is_ident_continue)
+        && !KEYWORDS.contains(&text)
 }

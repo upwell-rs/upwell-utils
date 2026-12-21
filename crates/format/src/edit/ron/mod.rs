@@ -3,10 +3,12 @@
 //! untouched byte.
 
 mod document;
+mod key;
 mod lex;
 mod locate;
 mod read;
 mod remove;
+mod replace;
 mod set;
 mod splice;
 mod write;

@@ -1,31 +1,38 @@
 //! Setting a value: replacing an existing value's text, or adding an entry after the last one
 //! of its table in its siblings' style.
 
-use super::document::{NOT_A_FIELD, UNWRITABLE, Walk};
-use super::lex::{is_ident_continue, is_ident_start, is_raw_ident_char};
-use super::locate::{Style, Table, Value as Located};
+use super::document::{NOT_A_FIELD, Walk};
+use super::key::key;
+use super::locate::{Table, Value as Located};
+use super::replace::{Replacement, replacement};
 use super::splice::Splices;
-use super::write::render as written;
 use crate::FormatError;
 use crate::edit::Value;
-use crate::edit::check::split_key;
 use crate::edit::tree::nest;
-use crate::{Format, Ron};
 
 /// The indentation of one level inside a new, empty table: `ron`'s own.
 const INDENT: &str = "    ";
 
-/// The splices that set the walk's path to `value`, creating missing tables.
-pub(super) fn plan(walk: &Walk<'_>, value: &Value) -> Result<Splices, FormatError> {
-    let (last, parents) = split_key(Ron::ID, walk.path)?;
+/// The splices that set the walk's path, the key `last` under the keys `parents`, to `value`,
+/// creating missing tables, and what the edited text reads back as there; `None` when the
+/// document already holds `value`.
+pub(super) fn plan<'v>(
+    walk: &Walk<'_>,
+    last: &str,
+    parents: &[&str],
+    value: &'v Value,
+) -> Result<Option<(Splices, &'v Value)>, FormatError> {
     let Some(root) = walk.root()? else {
-        return create(walk, &nest(walk.path, value));
+        return Ok(Some((create(walk, &nest(walk.path, value))?, value)));
     };
     let mut table = walk.table(root)?.ok_or_else(|| walk.not_a_table())?;
 
     for (depth, segment) in parents.iter().enumerate() {
         let Some(found) = table.entry(segment) else {
-            return add(walk, &table, segment, &nest(&walk.path[depth + 1..], value));
+            let below = walk.path.get(depth + 1..).unwrap_or_default();
+            let splices = add(walk, &table, segment, &nest(below, value))?;
+
+            return Ok(Some((splices, value)));
         };
         let child = found.value;
 
@@ -34,15 +41,8 @@ pub(super) fn plan(walk: &Walk<'_>, value: &Value) -> Result<Splices, FormatErro
 
     match table.entry(last) {
         Some(found) => replace(walk, found.value, value),
-        None => add(walk, &table, last, value),
+        None => Ok(Some((add(walk, &table, last, value)?, value))),
     }
-}
-
-/// `value` as `ron` writes it, laid out at `indent`.
-fn render(walk: &Walk<'_>, value: &Value, indent: &str) -> Result<String, FormatError> {
-    let rendered = written(value).ok_or_else(|| walk.shape(UNWRITABLE))?;
-
-    Ok(walk.layout.indented(&rendered, indent))
 }
 
 /// The document's first value, after whatever comments and attributes the text already holds.
@@ -58,43 +58,50 @@ fn create(walk: &Walk<'_>, value: &Value) -> Result<Splices, FormatError> {
 
     splices.insert(
         text.len(),
-        format!("{separator}{}{newline}", render(walk, value, "")?),
+        format!("{separator}{}{newline}", walk.render(value, "")?),
     );
 
     Ok(splices)
 }
 
-/// Replaces the text of `old` with `value`.
-fn replace(walk: &Walk<'_>, old: Located, value: &Value) -> Result<Splices, FormatError> {
+/// Replaces the text of `old` with `value`, or `None` when it already holds `value`.
+fn replace<'v>(
+    walk: &Walk<'_>,
+    old: Located,
+    value: &'v Value,
+) -> Result<Option<(Splices, &'v Value)>, FormatError> {
+    let Some(Replacement { range, text, reads }) = replacement(walk, old, value)? else {
+        return Ok(None);
+    };
     let mut splices = Splices::default();
 
-    if walk.holds(value) {
-        return Ok(splices);
-    }
+    splices.replace(range, text);
 
-    let span = walk.structure.span(old);
-    let indent = walk.layout.indent(span.start);
-
-    splices.replace(span, render(walk, value, indent)?);
-
-    Ok(splices)
+    Ok(Some((splices, reads)))
 }
 
 /// Adds `name: value` after the last entry of `table`, on a line of its own when the entries
 /// are on lines of their own, with a trailing comma when the last entry has one.
 fn add(walk: &Walk<'_>, table: &Table, name: &str, value: &Value) -> Result<Splices, FormatError> {
-    let key = key(table.style, name).ok_or_else(|| walk.shape(NOT_A_FIELD))?;
+    let layout = walk.layout;
+    let siblings = table
+        .entries
+        .iter()
+        .map(|entry| layout.slice(entry.key.clone()))
+        .collect::<Result<Vec<_>, _>>();
+    let key =
+        key(table.style, name, &walk.readable(siblings)?).ok_or_else(|| walk.shape(NOT_A_FIELD))?;
     let (Some(first), Some(last)) = (table.entries.first(), table.entries.last()) else {
         return add_first(walk, table, &key, value);
     };
-    let layout = walk.layout;
     let newline = layout.newline();
-    let indent = layout.indent(last.start);
-    let entry = format!("{key}: {}", render(walk, value, indent)?);
-    let after = last.end(&walk.structure);
+    let indent = walk.readable(layout.indent(last.start()))?;
+    let entry = format!("{key}: {}", walk.render(value, indent)?);
+    let after = last.end;
+    let between = walk.readable(layout.slice(table.head.end..first.start()))?;
     let mut splices = Splices::default();
 
-    if !layout.text[table.head.end..first.start].contains('\n') {
+    if !between.contains('\n') {
         match last.comma {
             Some(_) => splices.insert(after, format!(" {entry},")),
             None => splices.insert(after, format!(", {entry}")),
@@ -103,7 +110,7 @@ fn add(walk: &Walk<'_>, table: &Table, name: &str, value: &Value) -> Result<Spli
         return Ok(splices);
     }
 
-    let at = layout.line_break(after).unwrap_or(after);
+    let at = walk.readable(layout.line_break(after))?.unwrap_or(after);
 
     match last.comma {
         Some(_) => splices.insert(at, format!("{newline}{indent}{entry},")),
@@ -126,33 +133,21 @@ fn add_first(
 ) -> Result<Splices, FormatError> {
     let layout = walk.layout;
     let newline = layout.newline();
-    let outer = layout.indent(table.head.start);
+    let outer = walk.readable(layout.indent(table.head.start))?;
     let inner = format!("{outer}{INDENT}");
-    let entry = format!("{newline}{inner}{key}: {},", render(walk, value, &inner)?);
+    let entry = format!("{newline}{inner}{key}: {},", walk.render(value, &inner)?);
     let between = table.head.end..table.close.start;
+    let empty = walk
+        .readable(layout.slice(between.clone()))?
+        .trim()
+        .is_empty();
     let mut splices = Splices::default();
 
-    if layout.text[between.clone()].trim().is_empty() {
+    if empty {
         splices.replace(between, format!("{entry}{newline}{outer}"));
     } else {
         splices.insert(table.head.end, entry);
     }
 
     Ok(splices)
-}
-
-/// How a table of `style` writes the key `name`: a field identifier, raw (`r#name`) when
-/// `name` is not a plain one, or a quoted map key. `None` for a name no field can have.
-fn key(style: Style, name: &str) -> Option<String> {
-    let plain =
-        name.chars().next().is_some_and(is_ident_start) && name.chars().all(is_ident_continue);
-
-    match style {
-        Style::Map => ron::to_string(name).ok(),
-        Style::Struct if plain => Some(name.to_string()),
-        Style::Struct if !name.is_empty() && name.chars().all(is_raw_ident_char) => {
-            Some(format!("r#{name}"))
-        }
-        Style::Struct => None,
-    }
 }

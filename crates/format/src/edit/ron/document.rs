@@ -5,6 +5,7 @@ use super::lex::{LexError, lex};
 use super::locate::{Malformed, Node, Structure, Table, Value as Located};
 use super::read::{holds, lacks, read};
 use super::splice::{Layout, Splices};
+use super::write::render;
 use super::{remove, set};
 use crate::edit::check::{not_a_map, shape, split_checked, split_key};
 use crate::edit::{Document, Edit, Value};
@@ -26,7 +27,7 @@ const UNREADABLE: &str = "the RON editor cannot read the document's structure";
 pub(super) const NOT_A_FIELD: &str = "the key is not a RON field name";
 
 /// The reason for a value RON cannot write.
-pub(super) const UNWRITABLE: &str = "the RON writer cannot write the value";
+const UNWRITABLE: &str = "the RON writer cannot write the value";
 
 /// The reason for an edit whose text does not read as the edit.
 const UNVERIFIED: &str = "the edit cannot be written into the document";
@@ -89,13 +90,12 @@ impl RonDocument {
     }
 
     /// Plans an edit at `path` against the current text with `plan`, applies it, and keeps the
-    /// edited text when it reads as RON and `made` accepts what it reads. `plan` returns `None`
-    /// when there is nothing to change.
-    fn edit(
+    /// edited text when it reads as RON and as the planned [`Outcome`] at `path`. `plan` returns
+    /// `None` when there is nothing to change.
+    fn edit<'v>(
         &mut self,
         path: &[&str],
-        plan: impl FnOnce(Walk<'_>) -> Result<Option<Splices>, FormatError>,
-        made: impl FnOnce(&Value) -> bool,
+        plan: impl FnOnce(Walk<'_>) -> Result<Option<(Splices, Outcome<'v>)>, FormatError>,
     ) -> Result<bool, FormatError> {
         let tokens = lex(&self.text).map_err(|_| unreadable(path))?;
         let walk = Walk {
@@ -103,16 +103,16 @@ impl RonDocument {
             layout: Layout { text: &self.text },
             path,
         };
-        let Some(splices) = plan(walk)? else {
+        let Some((splices, outcome)) = plan(walk)? else {
             return Ok(false);
         };
-        let mut edited = self.text.clone();
-
-        splices.apply(&mut edited);
+        let edited = splices
+            .apply(&self.text)
+            .map_err(|Malformed| unreadable(path))?;
 
         read(&edited)
             .ok()
-            .filter(made)
+            .filter(|document| outcome.made(document, path))
             .ok_or_else(|| shape(Ron::ID, path, UNVERIFIED))?;
 
         self.text = edited;
@@ -123,24 +123,46 @@ impl RonDocument {
 
 impl Document for RonDocument {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
-        split_checked(Ron::ID, Ron::LIMITS, path, value)?;
+        let (last, parents) = split_checked(Ron::ID, Ron::LIMITS, path, value)?;
 
-        self.edit(
-            path,
-            |walk| set::plan(&walk, value).map(Some),
-            |document| holds(document, path, value),
-        )
+        self.edit(path, |walk| {
+            let planned = set::plan(&walk, last, parents, value)?;
+
+            Ok(planned.map(|(splices, reads)| (splices, Outcome::Holds(reads))))
+        })
         .map(drop)
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        split_key(Ron::ID, path)?;
+        let (last, parents) = split_key(Ron::ID, path)?;
 
-        self.edit(path, remove::plan, |document| lacks(document, path))
+        self.edit(path, |walk| {
+            let planned = remove::plan(&walk, last, parents)?;
+
+            Ok(planned.map(|splices| (splices, Outcome::Lacks)))
+        })
     }
 
     fn finish(self) -> Result<String, FormatError> {
         Ok(self.text)
+    }
+}
+
+/// What the edited text must read as at the edited path.
+enum Outcome<'v> {
+    /// The value, as `ron` reads the text the edit wrote.
+    Holds(&'v Value),
+    /// No node.
+    Lacks,
+}
+
+impl Outcome<'_> {
+    /// Whether `document`, the edited text as read, shows the outcome at `path`.
+    fn made(&self, document: &Value, path: &[&str]) -> bool {
+        match self {
+            Self::Holds(value) => holds(document, path, value),
+            Self::Lacks => lacks(document, path),
+        }
     }
 }
 
@@ -154,16 +176,12 @@ pub(super) struct Walk<'a> {
 impl Walk<'_> {
     /// The document's value, or `None` when it has none yet.
     pub(super) fn root(&self) -> Result<Option<Located>, FormatError> {
-        self.structure
-            .root()
-            .map_err(|Malformed| unreadable(self.path))
+        self.readable(self.structure.root())
     }
 
     /// What `value` is.
     pub(super) fn node(&self, value: Located) -> Result<Node, FormatError> {
-        self.structure
-            .node(value)
-            .map_err(|Malformed| unreadable(self.path))
+        self.readable(self.structure.node(value))
     }
 
     /// The table `value` is, or `None` when it is not a table. A number range is a `Data` error.
@@ -185,6 +203,23 @@ impl Walk<'_> {
         not_a_map(Ron::ID, self.path)
     }
 
+    /// The error for a document whose structure the editor cannot read.
+    pub(super) fn unreadable(&self) -> FormatError {
+        unreadable(self.path)
+    }
+
+    /// `result`, with a [`Malformed`] structure as the error for an unreadable document.
+    pub(super) fn readable<T>(&self, result: Result<T, Malformed>) -> Result<T, FormatError> {
+        result.map_err(|Malformed| self.unreadable())
+    }
+
+    /// `value` as `ron` writes it, laid out at `indent`.
+    pub(super) fn render(&self, value: &Value, indent: &str) -> Result<String, FormatError> {
+        let rendered = render(value).ok_or_else(|| self.shape(UNWRITABLE))?;
+
+        Ok(self.layout.indented(&rendered, indent))
+    }
+
     /// Whether the document already holds `value` at the path.
     pub(super) fn holds(&self, value: &Value) -> bool {
         read(self.layout.text)
@@ -201,17 +236,11 @@ fn unreadable(path: &[&str]) -> FormatError {
 
 /// Checks that `text` reads as RON.
 fn parse(text: &str) -> Result<(), FormatError> {
-    match read(text) {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            let syntax = FormatError::syntax(Ron::ID).with_reason(SYNTAX);
-
-            match Location::new(error.span.start.line, error.span.start.col) {
-                Some(location) => Err(syntax.with_location(location)),
-                None => Err(syntax),
-            }
-        }
-    }
+    read(text).map(drop).map_err(|error| {
+        FormatError::syntax(Ron::ID)
+            .with_reason(SYNTAX)
+            .located(Ron::location(&error))
+    })
 }
 
 /// A syntax error of RON at byte `offset` of `text`, with a fixed `reason`.

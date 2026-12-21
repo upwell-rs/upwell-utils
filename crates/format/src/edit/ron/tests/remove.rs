@@ -1,6 +1,6 @@
 //! Removing keys: the entry goes with its separator, and so do the lines it leaves empty.
 
-use super::{edit, remove};
+use super::support::{edit, remove};
 use crate::Ron;
 use crate::edit::testing::Op;
 use crate::edit::{Document, Edit};

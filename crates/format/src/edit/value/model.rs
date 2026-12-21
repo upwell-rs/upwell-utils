@@ -38,26 +38,65 @@ pub(crate) fn insert(entries: &mut Vec<(String, Value)>, key: String, value: Val
 
 impl Serialize for Value {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Null => serializer.serialize_unit(),
-            Self::Bool(value) => serializer.serialize_bool(*value),
-            Self::Int(value) => serialize_int(*value, serializer),
-            Self::Float(value) => serializer.serialize_f64(*value),
-            Self::Str(value) => serializer.serialize_str(value),
-            Self::Seq(items) => {
+        Nulls {
+            value: self,
+            none: false,
+        }
+        .serialize(serializer)
+    }
+}
+
+#[cfg(feature = "ron")]
+impl Value {
+    /// The value serialized as [`Value`] serializes, but with every null as `None` rather than a
+    /// unit.
+    pub(crate) fn nulls_as_none(&self) -> impl Serialize + '_ {
+        Nulls {
+            value: self,
+            none: true,
+        }
+    }
+}
+
+/// A [`Value`] serialized with every null as `None` when `none` is set, or else as a unit.
+struct Nulls<'a> {
+    value: &'a Value,
+    none: bool,
+}
+
+impl Nulls<'_> {
+    /// `value`, serialized with the same nulls.
+    fn with<'v>(&self, value: &'v Value) -> Nulls<'v> {
+        Nulls {
+            value,
+            none: self.none,
+        }
+    }
+}
+
+impl Serialize for Nulls<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.value {
+            Value::Null if self.none => serializer.serialize_none(),
+            Value::Null => serializer.serialize_unit(),
+            Value::Bool(value) => serializer.serialize_bool(*value),
+            Value::Int(value) => serialize_int(*value, serializer),
+            Value::Float(value) => serializer.serialize_f64(*value),
+            Value::Str(value) => serializer.serialize_str(value),
+            Value::Seq(items) => {
                 let mut seq = serializer.serialize_seq(Some(items.len()))?;
 
                 for item in items {
-                    seq.serialize_element(item)?;
+                    seq.serialize_element(&self.with(item))?;
                 }
 
                 seq.end()
             }
-            Self::Map(entries) => {
+            Value::Map(entries) => {
                 let mut map = serializer.serialize_map(Some(entries.len()))?;
 
                 for (key, item) in entries {
-                    map.serialize_entry(key, item)?;
+                    map.serialize_entry(key, &self.with(item))?;
                 }
 
                 map.end()

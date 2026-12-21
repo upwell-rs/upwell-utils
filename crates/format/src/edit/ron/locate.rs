@@ -11,11 +11,32 @@ use std::ops::Range;
 use super::lex::{Kind, Token};
 use super::read::key_text;
 
+/// A token's place in the document's token list, as opposed to a byte offset into its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct TokenIndex(usize);
+
+impl TokenIndex {
+    /// The token at `index` in document order.
+    const fn new(index: usize) -> Self {
+        Self(index)
+    }
+
+    /// Its place in document order.
+    const fn index(self) -> usize {
+        self.0
+    }
+
+    /// The token `count` places after this one.
+    const fn after(self, count: usize) -> Self {
+        Self(self.0.saturating_add(count))
+    }
+}
+
 /// A value: the tokens from `first` up to, not including, `end`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Value {
-    first: usize,
-    end: usize,
+    first: TokenIndex,
+    end: TokenIndex,
 }
 
 /// How a table writes its keys.
@@ -51,19 +72,19 @@ impl Table {
 pub(super) struct Entry {
     /// The key as `ron` reads it.
     pub(super) name: String,
-    /// Where the key starts.
-    pub(super) start: usize,
+    /// The key's text.
+    pub(super) key: Range<usize>,
     pub(super) value: Value,
     /// The comma after the value, when there is one.
     pub(super) comma: Option<Range<usize>>,
+    /// Where the entry ends: after its comma, or after its value.
+    pub(super) end: usize,
 }
 
 impl Entry {
-    /// Where the entry ends: after its comma, or after its value.
-    pub(super) fn end(&self, document: &Structure<'_>) -> usize {
-        self.comma
-            .as_ref()
-            .map_or_else(|| document.span(self.value).end, |comma| comma.end)
+    /// Where the entry starts: at its key.
+    pub(super) fn start(&self) -> usize {
+        self.key.start
     }
 }
 
@@ -93,23 +114,28 @@ impl<'a> Structure<'a> {
     }
 
     /// The byte span of `value`.
-    pub(super) fn span(&self, value: Value) -> Range<usize> {
-        self.tokens[value.first].start..self.tokens[value.end - 1].end
+    pub(super) fn span(&self, value: Value) -> Result<Range<usize>, Malformed> {
+        let tokens = self.tokens_of(value)?;
+        let (Some(first), Some(last)) = (tokens.first(), tokens.last()) else {
+            return Err(Malformed);
+        };
+
+        Ok(first.start..last.end)
+    }
+
+    /// The kind and text of `value` when it is a single token.
+    pub(super) fn single(&self, value: Value) -> Option<(Kind, &'a str)> {
+        match self.tokens_of(value).ok()? {
+            [token] => Some((token.kind, self.text.get(token.span())?)),
+            _ => None,
+        }
     }
 
     /// The document's value after its `#![…]` attributes, or `None` when it has none.
     pub(super) fn root(&self) -> Result<Option<Value>, Malformed> {
-        let mut at = 0;
+        let at = self.attributes_end()?;
 
-        while self.is(at, Kind::Punct, "#") {
-            if !self.is(at + 1, Kind::Punct, "!") || !self.is(at + 2, Kind::Open, "[") {
-                return Err(Malformed);
-            }
-
-            at = self.closing(at + 2)? + 1;
-        }
-
-        if at == self.tokens.len() {
+        if at.index() == self.tokens.len() {
             return Ok(None);
         }
 
@@ -119,22 +145,31 @@ impl<'a> Structure<'a> {
         }))
     }
 
+    /// Whether the document's `#![enable(…)]` attributes name the extension `name`.
+    pub(super) fn enables(&self, name: &str) -> bool {
+        let end = self.attributes_end().map_or(0, TokenIndex::index);
+
+        (0..end).any(|index| self.is(TokenIndex::new(index), Kind::Ident, name))
+    }
+
     /// What `value` is.
     pub(super) fn node(&self, value: Value) -> Result<Node, Malformed> {
         let first = value.first;
-        let token = self.tokens[first];
-        let opens = first + 1 < value.end && self.is(first + 1, Kind::Open, "(");
+        let tokens = self.tokens_of(value)?;
+        let token = tokens.first().ok_or(Malformed)?;
+        let opens = first.after(1) < value.end && self.is(first.after(1), Kind::Open, "(");
+        let ranged = tokens.iter().any(|token| token.kind == Kind::Range);
 
         match token.kind {
-            Kind::Open if self.text(first) == "{" => self.table(first, first, Style::Map),
+            Kind::Open if self.is(first, Kind::Open, "{") => self.table(first, first, Style::Map),
             Kind::Open if self.is_struct(first) => self.table(first, first, Style::Struct),
-            Kind::Ident if opens && self.is_struct(first + 1) => {
-                self.table(first, first + 1, Style::Struct)
+            Kind::Ident if opens && self.is_struct(first.after(1)) => {
+                self.table(first, first.after(1), Style::Struct)
             }
-            Kind::Ident if opens && self.text(first) == "Some" => {
-                let inner = first + 2;
+            Kind::Ident if opens && self.is(first, Kind::Ident, "Some") => {
+                let inner = first.after(2);
 
-                if inner >= value.end || self.tokens[inner].kind == Kind::Close {
+                if inner >= value.end || self.kind(inner) == Some(Kind::Close) {
                     return Ok(Node::Other);
                 }
 
@@ -143,63 +178,101 @@ impl<'a> Structure<'a> {
                     end: self.value_end(inner),
                 })
             }
-            Kind::Number | Kind::Range | Kind::Punct
-                if self.tokens[first..value.end]
-                    .iter()
-                    .any(|token| token.kind == Kind::Range) =>
-            {
-                Ok(Node::Range)
-            }
+            Kind::Number | Kind::Range | Kind::Punct if ranged => Ok(Node::Range),
             _ => Ok(Node::Other),
         }
     }
 
-    fn text(&self, index: usize) -> &'a str {
-        &self.text[self.tokens[index].span()]
+    /// What `Some(…)` holds: every token between its brackets, or `None` when `value` is not a
+    /// `Some(…)` with something inside.
+    pub(super) fn some_inner(&self, value: Value) -> Option<Value> {
+        let first = value.first;
+
+        if !self.is(first, Kind::Ident, "Some") || !self.is(first.after(1), Kind::Open, "(") {
+            return None;
+        }
+
+        let close = self.closing(first.after(1)).ok()?;
+        let inner = first.after(2);
+
+        (inner < close && close.after(1) == value.end).then_some(Value {
+            first: inner,
+            end: close,
+        })
     }
 
-    fn is(&self, index: usize, kind: Kind, text: &str) -> bool {
+    /// The tokens of `value`.
+    fn tokens_of(&self, value: Value) -> Result<&'a [Token], Malformed> {
         self.tokens
-            .get(index)
-            .is_some_and(|token| token.kind == kind && self.text(index) == text)
+            .get(value.first.index()..value.end.index())
+            .ok_or(Malformed)
     }
 
-    fn kind(&self, index: usize) -> Option<Kind> {
-        self.tokens.get(index).map(|token| token.kind)
+    /// The first token after the document's `#![…]` attributes.
+    fn attributes_end(&self) -> Result<TokenIndex, Malformed> {
+        let mut at = TokenIndex::new(0);
+
+        while self.is(at, Kind::Punct, "#") {
+            if !self.is(at.after(1), Kind::Punct, "!") || !self.is(at.after(2), Kind::Open, "[") {
+                return Err(Malformed);
+            }
+
+            at = self.closing(at.after(2))?.after(1);
+        }
+
+        Ok(at)
+    }
+
+    /// Whether the token at `index` is of `kind` and reads `text`.
+    fn is(&self, index: TokenIndex, kind: Kind, text: &str) -> bool {
+        self.tokens
+            .get(index.index())
+            .is_some_and(|token| token.kind == kind && self.text.get(token.span()) == Some(text))
+    }
+
+    /// The kind of the token at `index`, or `None` past the last token.
+    fn kind(&self, index: TokenIndex) -> Option<Kind> {
+        self.tokens.get(index.index()).map(|token| token.kind)
+    }
+
+    /// The token at `index`.
+    fn token(&self, index: TokenIndex) -> Result<Token, Malformed> {
+        self.tokens.get(index.index()).copied().ok_or(Malformed)
     }
 
     /// Whether the `(` at `open` starts a struct with named fields, as `ron` decides it: its
     /// first token is an identifier followed by `:`.
-    fn is_struct(&self, open: usize) -> bool {
-        self.kind(open + 1) == Some(Kind::Ident) && self.kind(open + 2) == Some(Kind::Colon)
+    fn is_struct(&self, open: TokenIndex) -> bool {
+        self.kind(open.after(1)) == Some(Kind::Ident)
+            && self.kind(open.after(2)) == Some(Kind::Colon)
     }
 
     /// The end of the value starting at `first`: the next `,` or closing bracket outside
     /// brackets, or the end of the document.
-    fn value_end(&self, first: usize) -> usize {
+    fn value_end(&self, first: TokenIndex) -> TokenIndex {
         self.scan(first, Kind::Comma)
     }
 
     /// The index of the first `stop` or closing bracket at the depth of `first`.
-    fn scan(&self, first: usize, stop: Kind) -> usize {
+    fn scan(&self, first: TokenIndex, stop: Kind) -> TokenIndex {
         let mut depth = 0_usize;
 
-        for (index, token) in self.tokens.iter().enumerate().skip(first) {
+        for (index, token) in self.tokens.iter().enumerate().skip(first.index()) {
             match token.kind {
                 Kind::Open => depth += 1,
-                Kind::Close if depth == 0 => return index,
+                Kind::Close if depth == 0 => return TokenIndex::new(index),
                 Kind::Close => depth -= 1,
-                kind if kind == stop && depth == 0 => return index,
+                kind if kind == stop && depth == 0 => return TokenIndex::new(index),
                 _ => {}
             }
         }
 
-        self.tokens.len()
+        TokenIndex::new(self.tokens.len())
     }
 
     /// The bracket that closes the one at `open`.
-    fn closing(&self, open: usize) -> Result<usize, Malformed> {
-        let close = self.scan(open + 1, Kind::Close);
+    fn closing(&self, open: TokenIndex) -> Result<TokenIndex, Malformed> {
+        let close = self.scan(open.after(1), Kind::Close);
 
         match self.kind(close) {
             Some(Kind::Close) => Ok(close),
@@ -208,9 +281,9 @@ impl<'a> Structure<'a> {
     }
 
     /// The table whose value starts at token `first` and whose entries open at `open`.
-    fn table(&self, first: usize, open: usize, style: Style) -> Result<Node, Malformed> {
+    fn table(&self, first: TokenIndex, open: TokenIndex, style: Style) -> Result<Node, Malformed> {
         let mut entries = Vec::new();
-        let mut at = open + 1;
+        let mut at = open.after(1);
 
         loop {
             match self.kind(at) {
@@ -222,24 +295,25 @@ impl<'a> Structure<'a> {
             let entry = self.entry(at, style)?;
 
             at = match &entry.comma {
-                Some(_) => entry.value.end + 1,
+                Some(_) => entry.value.end.after(1),
                 None => entry.value.end,
             };
+
             entries.push(entry);
         }
 
         Ok(Node::Table(Table {
             style,
-            head: self.tokens[first].start..self.tokens[open].end,
-            close: self.tokens[at].span(),
+            head: self.token(first)?.start..self.token(open)?.end,
+            close: self.token(at)?.span(),
             entries,
         }))
     }
 
     /// The entry whose key starts at token `first`.
-    fn entry(&self, first: usize, style: Style) -> Result<Entry, Malformed> {
+    fn entry(&self, first: TokenIndex, style: Style) -> Result<Entry, Malformed> {
         let colon = match style {
-            Style::Struct if self.kind(first) == Some(Kind::Ident) => first + 1,
+            Style::Struct if self.kind(first) == Some(Kind::Ident) => first.after(1),
             Style::Struct => return Err(Malformed),
             Style::Map => self.scan(first, Kind::Colon),
         };
@@ -248,31 +322,28 @@ impl<'a> Structure<'a> {
             return Err(Malformed);
         }
 
-        let key = &self.text[self.tokens[first].start..self.tokens[colon - 1].end];
+        let key = self.span(Value { first, end: colon })?;
+        let text = self.text.get(key.clone()).ok_or(Malformed)?;
         let name = match style {
-            Style::Struct => key.strip_prefix("r#").unwrap_or(key).to_string(),
-            Style::Map => map_key(key)?,
+            Style::Struct => text.strip_prefix("r#").unwrap_or(text).to_string(),
+            Style::Map => map_key(text)?,
         };
         let value = Value {
-            first: colon + 1,
-            end: self.value_end(colon + 1),
+            first: colon.after(1),
+            end: self.value_end(colon.after(1)),
         };
-
-        if value.end == value.first {
-            return Err(Malformed);
-        }
-
-        let comma =
-            (self.kind(value.end) == Some(Kind::Comma)).then(|| self.tokens[value.end].span());
-
-        if comma.is_none() && self.kind(value.end) != Some(Kind::Close) {
-            return Err(Malformed);
-        }
+        let value_end = self.span(value)?.end;
+        let comma = match self.token(value.end)? {
+            token if token.kind == Kind::Comma => Some(token.span()),
+            token if token.kind == Kind::Close => None,
+            _ => return Err(Malformed),
+        };
 
         Ok(Entry {
             name,
-            start: self.tokens[first].start,
+            key,
             value,
+            end: comma.as_ref().map_or(value_end, |comma| comma.end),
             comma,
         })
     }

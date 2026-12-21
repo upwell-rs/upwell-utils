@@ -2,33 +2,9 @@
 //! maps, `Some`, one line or many, trailing commas or not, comments), edited at random paths.
 //! Every edit must read back as the file's tree with the edit applied, which `edit` checks.
 
-use super::{edit, int, tree};
+use super::support::{Rng, edit, int, tree};
 use crate::edit::Value;
 use crate::edit::testing::{Op, map, string};
-
-/// A small, seeded xorshift generator, so a failure replays.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, bound: usize) -> usize {
-        usize::try_from(self.next() % bound as u64).expect("a small bound")
-    }
-
-    fn chance(&mut self, one_in: usize) -> bool {
-        self.below(one_in) == 0
-    }
-
-    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
-        items[self.below(items.len())]
-    }
-}
 
 const KEYS: &[&str] = &["a", "b", "c", "type", "my-key", "port", "x1"];
 const TEXTS: &[&str] = &["app", "a ) // not a comment", "(x: 1)", "/* no */", "it's"];

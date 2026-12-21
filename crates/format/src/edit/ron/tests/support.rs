@@ -1,32 +1,24 @@
-//! The RON editor: each edit changes only its own text, keeps comments and layout, follows its
-//! siblings' style, and reads back as the file's tree with the edit applied.
+//! The fixtures and checks the RON editor's tests share.
 
-mod generated;
-mod lex;
-mod open;
-mod remove;
-mod set;
-mod splice;
-
-use super::read::read;
+use super::super::read::read;
 use crate::Ron;
 use crate::edit::testing::{Op, segments};
 use crate::edit::tree::{remove as remove_node, set as set_node};
 use crate::edit::{Document, Edit, Value};
 
 /// An integer value.
-fn int(int: i128) -> Value {
+pub(super) fn int(int: i128) -> Value {
     Value::Int(int)
 }
 
 /// The tree `ron` reads from `text`, or an empty map for a text with no value.
-fn tree(text: &str) -> Value {
+pub(super) fn tree(text: &str) -> Value {
     read(text).unwrap_or_else(|_| Value::Map(Vec::new()))
 }
 
 /// `text` with `ops` applied by the editor, after checking that it reads back as the file's
 /// tree with the same edits applied, and that a removal reports what the tree holds.
-fn edit(text: &str, ops: &[Op<'_>]) -> String {
+pub(super) fn edit(text: &str, ops: &[Op<'_>]) -> String {
     let mut expected = tree(text);
     let mut document = Ron::open(text).expect("the document opens");
 
@@ -56,11 +48,39 @@ fn edit(text: &str, ops: &[Op<'_>]) -> String {
 }
 
 /// `text` with `path` set to `value`.
-fn set(text: &str, path: &str, value: Value) -> String {
+pub(super) fn set(text: &str, path: &str, value: Value) -> String {
     edit(text, &[Op::Set(path, value)])
 }
 
 /// `text` with `path` removed.
-fn remove(text: &str, path: &str) -> String {
+pub(super) fn remove(text: &str, path: &str) -> String {
     edit(text, &[Op::Remove(path)])
+}
+
+/// A small, seeded xorshift generator, so a failure replays.
+pub(super) struct Rng(pub(super) u64);
+
+impl Rng {
+    /// The next number of the sequence.
+    pub(super) fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    /// A number below `bound`.
+    pub(super) fn below(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % bound as u64).expect("a small bound")
+    }
+
+    /// True one time in `one_in`.
+    pub(super) fn chance(&mut self, one_in: usize) -> bool {
+        self.below(one_in) == 0
+    }
+
+    /// One of `items`.
+    pub(super) fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
 }

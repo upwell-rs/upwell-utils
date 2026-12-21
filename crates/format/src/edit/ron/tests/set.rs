@@ -1,11 +1,11 @@
 //! Setting values: replacing one in place, and adding keys in their siblings' style.
 
-use super::{edit, int, set};
+use super::support::{edit, int, set};
 use crate::edit::Value;
 use crate::edit::check::NOT_A_MAP;
-use crate::edit::testing::{Op, map, string};
+use crate::edit::testing::{Op, map, set_error, string};
 use crate::edit::{Document, Edit};
-use crate::{FormatError, FormatErrorKind, Ron};
+use crate::{FormatErrorKind, Ron};
 
 /// A hand-written file: a header, line, block and nested block comments, a named struct, an
 /// anonymous struct and a map.
@@ -242,16 +242,6 @@ fn crlf_lines_stay_crlf() {
     );
 }
 
-/// The error setting `path` to `value` in `text`.
-fn refusal(text: &str, path: &str, value: &Value) -> FormatError {
-    let segments: Vec<&str> = path.split('.').collect();
-    let mut document = Ron::open(text).expect("the document opens");
-
-    document
-        .set(&segments, value)
-        .expect_err("the edit is refused")
-}
-
 #[test]
 fn a_path_through_a_value_that_is_not_a_table_is_refused() {
     let cases = [
@@ -268,7 +258,7 @@ fn a_path_through_a_value_that_is_not_a_table_is_refused() {
     ];
 
     for (text, path) in cases {
-        let error = refusal(text, path, &int(1));
+        let error = set_error::<Ron>(text, path, &int(1));
 
         assert_eq!(error.kind(), FormatErrorKind::Data, "{text} {path}");
         assert_eq!(error.path(), Some(path), "{text} {path}");
@@ -278,7 +268,7 @@ fn a_path_through_a_value_that_is_not_a_table_is_refused() {
 
 #[test]
 fn a_path_through_a_number_range_is_a_data_error() {
-    let error = refusal("(a: 1..3)", "a.start", &int(1));
+    let error = set_error::<Ron>("(a: 1..3)", "a.start", &int(1));
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.path(), Some("a.start"));
@@ -286,7 +276,7 @@ fn a_path_through_a_number_range_is_a_data_error() {
 
 #[test]
 fn a_value_ron_cannot_write_is_refused_with_its_path() {
-    let error = refusal("(a: 1)", "a", &int(i128::MAX));
+    let error = set_error::<Ron>("(a: 1)", "a", &int(i128::MAX));
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.path(), Some("a"));

@@ -34,6 +34,7 @@ pub(super) struct Token {
 }
 
 impl Token {
+    /// The byte range of the token.
     pub(super) fn span(self) -> Range<usize> {
         self.start..self.end
     }
@@ -76,10 +77,12 @@ fn is_space(c: char) -> bool {
     )
 }
 
+/// A character that can start an identifier.
 pub(super) fn is_ident_start(c: char) -> bool {
     c == '_' || c.is_alphabetic()
 }
 
+/// A character of an identifier after its first.
 pub(super) fn is_ident_continue(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
 }
@@ -89,20 +92,25 @@ pub(super) fn is_raw_ident_char(c: char) -> bool {
     matches!(c, '.' | '+' | '-') || is_ident_continue(c)
 }
 
+/// A cursor over the text being lexed: `at` is the byte offset of the next token or trivia,
+/// always on a character boundary.
 struct Lexer<'a> {
     text: &'a str,
     at: usize,
 }
 
 impl Lexer<'_> {
+    /// The text not lexed yet.
     fn rest(&self) -> &str {
-        &self.text[self.at..]
+        self.text.get(self.at..).unwrap_or_default()
     }
 
+    /// The next character.
     fn peek(&self) -> Option<char> {
         self.rest().chars().next()
     }
 
+    /// An error at the cursor.
     fn error(&self, reason: &'static str) -> LexError {
         LexError {
             offset: self.at,
@@ -120,6 +128,7 @@ impl Lexer<'_> {
         self.at += len;
     }
 
+    /// The next token, or `None` at the end of the text.
     fn next(&mut self) -> Result<Option<Token>, LexError> {
         self.skip_trivia()?;
 
@@ -139,6 +148,7 @@ impl Lexer<'_> {
         }))
     }
 
+    /// Moves past whitespace and comments.
     fn skip_trivia(&mut self) -> Result<(), LexError> {
         loop {
             self.skip_while(is_space);
@@ -153,6 +163,7 @@ impl Lexer<'_> {
         }
     }
 
+    /// Moves past a block comment, nested ones included.
     fn block_comment(&mut self) -> Result<(), LexError> {
         let start = self.at;
         let mut depth = 0_usize;
@@ -181,6 +192,7 @@ impl Lexer<'_> {
         }
     }
 
+    /// Moves past the token that starts with `c`, and names its kind.
     fn token(&mut self, c: char) -> Result<Kind, LexError> {
         let rest = self.rest();
 
@@ -256,13 +268,17 @@ impl Lexer<'_> {
     fn raw_string(&mut self) -> Result<Kind, LexError> {
         let hashes = self.rest().len() - self.rest().trim_start_matches('#').len();
 
-        if !self.rest()[hashes..].starts_with('"') {
+        if !self
+            .rest()
+            .get(hashes..)
+            .is_some_and(|rest| rest.starts_with('"'))
+        {
             return Err(self.error("malformed raw string"));
         }
 
         let close = format!("\"{}", "#".repeat(hashes));
         let body = hashes + 1;
-        let Some(len) = self.rest()[body..].find(&close) else {
+        let Some(len) = self.rest().get(body..).and_then(|rest| rest.find(&close)) else {
             return Err(self.error("unclosed raw string"));
         };
 
@@ -288,7 +304,11 @@ impl Lexer<'_> {
             self.at += 1;
         }
 
-        if self.text[start..self.at].contains("..") {
+        if self
+            .text
+            .get(start..self.at)
+            .is_some_and(|text| text.contains(".."))
+        {
             Kind::Range
         } else {
             Kind::Number
