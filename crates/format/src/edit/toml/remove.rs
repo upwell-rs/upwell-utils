@@ -6,6 +6,7 @@ use super::layout::{Layout, Shape};
 use super::render::table_text;
 use super::set::{Refusal, parse_value};
 use super::splice::{Change, Insert, Splice};
+use super::statement::StatementId;
 
 /// What removing the node at the non-empty `path` of `layout` changes, or `None` when the
 /// document holds none there.
@@ -67,7 +68,7 @@ fn remove_inline(
 fn show_emptied(
     layout: &Layout<'_>,
     table: &[&str],
-    under: &[usize],
+    under: &[StatementId],
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
     if !matches!(layout.shape(table), Some(Shape::Dotted | Shape::Implicit))
@@ -80,11 +81,12 @@ fn show_emptied(
     let anchor = under.first().copied().ok_or(Refusal::Unwritable)?;
     let text = table_text(parents, name, &[])?;
 
-    if layout.header_fits_at(anchor, &layout.mask(under)) {
+    if layout.header_fits_at(anchor, &layout.mark(under)) {
         splice.insert(layout.statement(anchor).lines.start, Insert::plain(text));
     } else {
-        let depth = layout.statement(anchor).table.len();
-        let section = table.get(..depth).unwrap_or(table);
+        let section = table
+            .get(..layout.statement(anchor).section_depth())
+            .ok_or(Refusal::Unwritable)?;
 
         splice.insert(layout.end_of(section), Insert::plain(text).spaced_before());
     }

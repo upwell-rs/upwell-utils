@@ -7,9 +7,10 @@ use super::super::check::{Fault, not_a_map};
 use super::super::{Value, tree};
 use super::inline;
 use super::layout::{Layout, Shape};
-use super::render::{Style, inline as inline_value, pair_text, table_text};
+use super::render::{Style, entry_table_text, inline as inline_value, pair_text, table_text};
 use super::replace;
 use super::splice::{Change, Insert, Splice};
+use super::statement::Line;
 use crate::{Format, FormatError, Toml};
 
 /// The reason for an edit the editor could not write into the document. The edit is refused
@@ -124,17 +125,9 @@ fn insert(
 
     match (shape, value) {
         (Shape::Dotted, _) => {
-            let last = layout.last_pair(table, shape).ok_or(Refusal::Unwritable)?;
-            let statement = layout.statement(last);
-            let keys: Vec<&str> = table[statement.table.len()..]
-                .iter()
-                .copied()
-                .chain([key])
-                .collect();
-            let spacing = layout.spacing(last).unwrap_or_default();
-            let text = pair_text(&spacing, &keys, value, Style::Dotted)?;
+            let (line, text) = dotted_entry(layout, table, key, value)?;
 
-            splice.insert(statement.lines.end, Insert::plain(text));
+            splice.insert(line, Insert::plain(text));
         }
         (_, Value::Map(entries)) => {
             let text = table_text(table, key, entries)?;
@@ -148,7 +141,7 @@ fn insert(
                 .first()
                 .copied()
                 .ok_or(Refusal::Unwritable)?;
-            let text = table_text(parents, name, &[(key.to_string(), value.clone())])?;
+            let text = entry_table_text(parents, name, key, value)?;
             let insert = Insert::plain(text).spaced_before().spaced_after();
 
             splice.insert(layout.prefix(first).attached.start, insert);
@@ -163,4 +156,27 @@ fn insert(
     }
 
     Ok(Change::Lines(splice))
+}
+
+/// The lines that write `key` = `value` in the dotted table at `table`, and the line they go
+/// before: after its last dotted key, spaced like it, with keys from the table whose section
+/// holds that key.
+pub(super) fn dotted_entry(
+    layout: &Layout<'_>,
+    table: &[&str],
+    key: &str,
+    value: &Value,
+) -> Result<(Line, String), Refusal> {
+    let last = layout
+        .last_pair(table, Shape::Dotted)
+        .ok_or(Refusal::Unwritable)?;
+    let statement = layout.statement(last);
+    let relative = table
+        .get(statement.section_depth()..)
+        .ok_or(Refusal::Unwritable)?;
+    let keys: Vec<&str> = relative.iter().copied().chain([key]).collect();
+    let spacing = layout.spacing(last).unwrap_or_default();
+    let text = pair_text(&spacing, &keys, value, Style::Dotted)?;
+
+    Ok((statement.lines.end, text))
 }

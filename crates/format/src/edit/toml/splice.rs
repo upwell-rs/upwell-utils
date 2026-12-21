@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use super::layout::{Layout, is_blank};
+use super::statement::{Line, each};
 
 /// What an edit changes in the text.
 pub(super) enum Change {
@@ -64,7 +65,7 @@ impl Insert {
 /// Lines deleted from a document and lines inserted into it.
 pub(super) struct Splice {
     deleted: Vec<bool>,
-    inserts: Vec<(usize, Insert)>,
+    inserts: Vec<(Line, Insert)>,
 }
 
 /// A piece of the edited document.
@@ -94,17 +95,17 @@ impl Splice {
     }
 
     /// Deletes the lines `lines`.
-    pub(super) fn delete(&mut self, lines: Range<usize>) {
-        for line in lines {
-            if let Some(deleted) = self.deleted.get_mut(line) {
+    pub(super) fn delete(&mut self, lines: Range<Line>) {
+        for line in each(lines) {
+            if let Some(deleted) = self.deleted.get_mut(line.index()) {
                 *deleted = true;
             }
         }
     }
 
     /// Inserts `insert` before line `line`, after what was inserted there before; `line` is the
-    /// line count for the end of the document.
-    pub(super) fn insert(&mut self, line: usize, insert: Insert) {
+    /// end of the document.
+    pub(super) fn insert(&mut self, line: Line, insert: Insert) {
         let at = self.inserts.partition_point(|(before, _)| *before <= line);
 
         self.inserts.insert(at, (line, insert));
@@ -116,12 +117,12 @@ impl Splice {
         let mut pieces = Vec::new();
         let mut inserts = self.inserts.into_iter().peekable();
 
-        for line in 0..=self.deleted.len() {
+        for line in each(Line::new(0)..layout.end().next()) {
             while let Some((_, insert)) = inserts.next_if(|(at, _)| *at <= line) {
                 pieces.push(Piece::Added(insert));
             }
 
-            match self.deleted.get(line) {
+            match self.deleted.get(line.index()) {
                 Some(true) => pieces.push(Piece::Gap),
                 Some(false) => pieces.push(Piece::Line(layout.line(line))),
                 None => {}

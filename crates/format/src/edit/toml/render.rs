@@ -22,28 +22,28 @@ pub(super) enum Style {
     Dotted,
 }
 
-/// The whitespace around a key-value entry: its indentation, the space before `=` and the
-/// space after it.
-pub(super) struct Spacing {
-    indent: String,
-    before_equals: String,
-    after_equals: String,
+/// The whitespace around a key-value entry, borrowed from the document: its indentation, the
+/// space before `=` and the space after it.
+pub(super) struct Spacing<'a> {
+    indent: &'a str,
+    before_equals: &'a str,
+    after_equals: &'a str,
 }
 
-impl Default for Spacing {
+impl Default for Spacing<'_> {
     /// No indentation and one space on each side of `=`.
     fn default() -> Self {
         Self::new("", " ", " ")
     }
 }
 
-impl Spacing {
+impl<'a> Spacing<'a> {
     /// The spacing with `indent` before the keys, and `before` and `after` around `=`.
-    pub(super) fn new(indent: &str, before: &str, after: &str) -> Self {
+    pub(super) const fn new(indent: &'a str, before: &'a str, after: &'a str) -> Self {
         Self {
-            indent: indent.to_string(),
-            before_equals: before.to_string(),
-            after_equals: after.to_string(),
+            indent,
+            before_equals: before,
+            after_equals: after,
         }
     }
 
@@ -67,7 +67,7 @@ impl Spacing {
 /// The lines that write `value` at the dotted `keys`, spaced by `spacing`: one line, or in the
 /// dotted style a line for each value below a non-empty map.
 pub(super) fn pair_text(
-    spacing: &Spacing,
+    spacing: &Spacing<'_>,
     keys: &[&str],
     value: &Value,
     style: Style,
@@ -96,6 +96,22 @@ pub(super) fn table_text(
     entries: &[(String, Value)],
 ) -> Result<String, Fault> {
     Ok(document_text(parents, key, Item::Table(table(entries)?)))
+}
+
+/// The text of the table at `parents` and `name` holding only `key` = `value`, as `[header]`
+/// tables: its own header first unless `value` is a map, then `value`'s sub-tables.
+pub(super) fn entry_table_text(
+    parents: &[&str],
+    name: &str,
+    key: &str,
+    value: &Value,
+) -> Result<String, Fault> {
+    let mut table = Table::new();
+
+    table.insert(key, new_item(value)?);
+    table.set_implicit(matches!(value, Value::Map(_)));
+
+    Ok(document_text(parents, name, Item::Table(table)))
 }
 
 /// The text of one table `entries` of the array of tables at `parents` and `key`: its

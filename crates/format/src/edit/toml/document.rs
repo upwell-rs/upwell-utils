@@ -8,6 +8,7 @@ use super::layout::Layout;
 use super::remove::remove;
 use super::set::{Refusal, set};
 use super::splice::Change;
+use super::verify::{holds, lacks};
 use crate::{Format, FormatError, Location, Toml};
 
 impl Edit for Toml {
@@ -32,7 +33,12 @@ impl Edit for Toml {
 /// removal leaves empty, and that has no header of its own, gets one, so it still reads as a
 /// table. A table replaced by another keeps the place of its header and the comments above it; a
 /// table replaced by a value is written in its place when its table reaches there, else after
-/// the last entry of its table with the comments right above it.
+/// the last entry of its table with the comments right above it; in a dotted table, as a dotted
+/// key after its last one.
+///
+/// Every edit is checked once written: the edited text must parse and hold the new value at the
+/// edited path, or no node there after a removal. An edit that fails the check is refused and
+/// the document stays as it was.
 pub struct TomlDocument {
     document: Parsed<String>,
 }
@@ -55,11 +61,13 @@ impl TomlDocument {
     }
 
     /// Makes the change that `plan` finds for the edit at `path`, if any, and parses the edited
-    /// text. A change the parser refuses is not made. `false` when `plan` finds none.
+    /// text. A change the parser refuses, or whose text `made` finds does not read as the edit,
+    /// is not made. `false` when `plan` finds none.
     fn edit(
         &mut self,
         path: &[&str],
         plan: impl FnOnce(&Layout<'_>) -> Result<Option<Change>, Refusal>,
+        made: impl FnOnce(&Parsed<String>) -> bool,
     ) -> Result<bool, FormatError> {
         let edited = Layout::of(&self.document)
             .ok_or(Refusal::Unwritable)
@@ -69,7 +77,12 @@ impl TomlDocument {
             return Ok(false);
         };
 
-        self.document = Parsed::parse(edited).map_err(|_| Refusal::Unwritable.into_error(path))?;
+        let document = Parsed::parse(edited)
+            .ok()
+            .filter(|document| made(document))
+            .ok_or_else(|| Refusal::Unwritable.into_error(path))?;
+
+        self.document = document;
 
         Ok(true)
     }
@@ -83,7 +96,11 @@ impl Document for TomlDocument {
             return Err(root_replaced(Toml::ID));
         }
 
-        self.edit(path, |layout| set(layout, path, value).map(Some))?;
+        self.edit(
+            path,
+            |layout| set(layout, path, value).map(Some),
+            |document| holds(document, path, value),
+        )?;
 
         Ok(())
     }
@@ -93,7 +110,11 @@ impl Document for TomlDocument {
             return Err(root_replaced(Toml::ID));
         }
 
-        self.edit(path, |layout| remove(layout, path))
+        self.edit(
+            path,
+            |layout| remove(layout, path),
+            |document| lacks(document, path),
+        )
     }
 
     fn finish(self) -> Result<String, FormatError> {

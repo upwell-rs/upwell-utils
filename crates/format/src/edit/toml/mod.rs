@@ -12,6 +12,8 @@ mod render;
 mod replace;
 mod set;
 mod splice;
+mod statement;
+mod verify;
 
 pub use document::TomlDocument;
 

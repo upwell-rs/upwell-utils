@@ -4,9 +4,12 @@
 
 use super::super::Value;
 use super::layout::{Layout, Shape};
-use super::render::{Style, element_text, is_tables, pair_text, table_text, writes_header};
-use super::set::Refusal;
+use super::render::{
+    Style, element_text, entry_table_text, is_tables, pair_text, table_text, writes_header,
+};
+use super::set::{Refusal, dotted_entry};
 use super::splice::{Change, Insert, Splice};
+use super::statement::StatementId;
 
 /// What setting `key` of the table at `table`, a table or an array of tables of shape `old`, to
 /// `value` changes.
@@ -27,12 +30,15 @@ pub(super) fn replace(
             tables(layout, &path, count, items, &under, &mut splice)?;
         }
         (Shape::Dotted, _) => {
-            let keys = &path[layout.statement(first).table.len()..];
-            let spacing = layout.spacing(first).unwrap_or_default();
+            let anchor = layout.first_dotted_pair(&path).ok_or(Refusal::Unwritable)?;
+            let keys = path
+                .get(layout.statement(anchor).section_depth()..)
+                .ok_or(Refusal::Unwritable)?;
+            let spacing = layout.spacing(anchor).unwrap_or_default();
             let text = pair_text(&spacing, keys, value, Style::Dotted)?;
 
-            layout.drop_statements(&under, Some(first), &mut splice);
-            layout.swap_statement(first, text, &mut splice);
+            layout.drop_statements(&under, Some(anchor), &mut splice);
+            layout.swap_statement(anchor, text, &mut splice);
         }
         (Shape::Header, Value::Map(entries)) => {
             let anchor = own_header(layout, &under, path.len())?;
@@ -68,13 +74,14 @@ pub(super) fn replace(
 /// Replaces the table or array of tables at `path`, written by the statements `under`, with the
 /// value `value`, written where its line `anchor` was when the table that holds it reaches there,
 /// else after that table's last entry with the comments right above `anchor`. A table with no
-/// header of its own gets one in place of `anchor`.
+/// header of its own gets one in place of `anchor`; a dotted table gets a dotted key after its
+/// last one, with the comments right above `anchor`.
 fn to_value(
     layout: &Layout<'_>,
     path: &[&str],
     value: &Value,
-    under: &[usize],
-    anchor: usize,
+    under: &[StatementId],
+    anchor: StatementId,
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
     let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
@@ -85,9 +92,18 @@ fn to_value(
     match shape {
         Shape::Implicit => {
             let (name, parents) = table.split_last().ok_or(Refusal::Unwritable)?;
-            let text = table_text(parents, name, &[((*key).to_string(), value.clone())])?;
+            let text = entry_table_text(parents, name, key, value)?;
 
             layout.swap_statement(anchor, text, splice);
+
+            Ok(())
+        }
+        Shape::Dotted => {
+            let (line, text) = dotted_entry(layout, table, key, value)?;
+            let moved = format!("{}{text}", layout.attached_text(anchor));
+
+            layout.drop_statement(anchor, splice);
+            splice.insert(line, Insert::plain(moved));
 
             Ok(())
         }
@@ -102,8 +118,8 @@ fn into_table(
     layout: &Layout<'_>,
     path: &[&str],
     value: &Value,
-    under: &[usize],
-    anchor: usize,
+    under: &[StatementId],
+    anchor: StatementId,
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
     let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
@@ -111,7 +127,7 @@ fn into_table(
     let spacing = layout.sibling_spacing(table, shape);
     let text = pair_text(&spacing, &[key], value, Style::Header)?;
 
-    if layout.pair_fits_at(table, anchor, &layout.mask(under)) {
+    if layout.pair_fits_at(table, anchor, &layout.mark(under)) {
         layout.swap_statement(anchor, text, splice);
     } else {
         let moved = format!("{}{text}", layout.attached_text(anchor));
@@ -132,7 +148,7 @@ fn tables(
     path: &[&str],
     count: usize,
     items: &[Value],
-    under: &[usize],
+    under: &[StatementId],
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
     let (key, table) = path.split_last().ok_or(Refusal::Unwritable)?;
@@ -146,10 +162,10 @@ fn tables(
         .collect::<Result<Vec<_>, _>>()?;
 
     for index in 0..count {
-        let element: Vec<usize> = under
+        let element: Vec<StatementId> = under
             .iter()
             .copied()
-            .filter(|&statement| layout.statement(statement).index_at(path.len()) == Some(index))
+            .filter(|&id| layout.statement(id).index_at(path.len()) == Some(index))
             .collect();
 
         match items.get(index) {
@@ -174,7 +190,7 @@ fn tables(
 }
 
 /// Writes `text` but its first line, the header line `anchor` already has, below `anchor`.
-fn write_body(layout: &Layout<'_>, anchor: usize, text: &str, splice: &mut Splice) {
+fn write_body(layout: &Layout<'_>, anchor: StatementId, text: &str, splice: &mut Splice) {
     let body = text.split_once('\n').map_or("", |(_, body)| body);
 
     if !body.is_empty() {
@@ -186,14 +202,18 @@ fn write_body(layout: &Layout<'_>, anchor: usize, text: &str, splice: &mut Splic
 }
 
 /// The header, among the statements `under`, of the table at a path of `depth` keys.
-fn own_header(layout: &Layout<'_>, under: &[usize], depth: usize) -> Result<usize, Refusal> {
+fn own_header(
+    layout: &Layout<'_>,
+    under: &[StatementId],
+    depth: usize,
+) -> Result<StatementId, Refusal> {
     under
         .iter()
         .copied()
-        .find(|&index| {
-            let statement = layout.statement(index);
+        .find(|&id| {
+            let statement = layout.statement(id);
 
-            statement.is_header() && statement.keys.len() == depth
+            statement.is_header() && statement.depth() == depth
         })
         .ok_or(Refusal::Unwritable)
 }

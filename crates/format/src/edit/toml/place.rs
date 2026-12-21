@@ -2,149 +2,141 @@
 //! end of a table's entries and of everything below it, and whether a line may go in a place
 //! without moving other entries into another table.
 
-use super::layout::{Layout, Shape, Statement};
+use super::layout::{Layout, Shape};
 use super::render::Spacing;
 use super::splice::{Insert, Splice};
+use super::statement::{Line, Marked, StatementId};
 
-impl Layout<'_> {
-    /// Deletes statement `index` with the comment lines right above it. The lines above those,
-    /// up to the statement before, go too when they hold no comment; comments above a blank line
+impl<'d> Layout<'d> {
+    /// Deletes statement `id` with the comment lines right above it. The lines above those, up
+    /// to the statement before, go too when they hold no comment; comments above a blank line
     /// are not about the statement, so they stay.
-    pub(super) fn drop_statement(&self, index: usize, splice: &mut Splice) {
-        let prefix = self.prefix(index);
+    pub(super) fn drop_statement(&self, id: StatementId, splice: &mut Splice) {
+        let prefix = self.prefix(id);
 
         if !prefix.detached_comments {
             splice.delete(prefix.detached);
         }
 
-        splice.delete(prefix.attached.start..self.statement(index).lines.end);
+        splice.delete(prefix.attached.start..self.statement(id).lines.end);
     }
 
-    /// Deletes the statements `indexes` but `kept`, each with the comments that belong to it.
+    /// Deletes the statements `ids` but `kept`, each with the comments that belong to it.
     pub(super) fn drop_statements(
         &self,
-        indexes: &[usize],
-        kept: Option<usize>,
+        ids: &[StatementId],
+        kept: Option<StatementId>,
         splice: &mut Splice,
     ) {
-        for &index in indexes {
-            if Some(index) != kept {
-                self.drop_statement(index, splice);
+        for &id in ids {
+            if Some(id) != kept {
+                self.drop_statement(id, splice);
             }
         }
     }
 
-    /// Writes `text` in place of statement `index`, below every line above it.
-    pub(super) fn swap_statement(&self, index: usize, text: String, splice: &mut Splice) {
-        let lines = self.statement(index).lines.clone();
+    /// Writes `text` in place of statement `id`, below every line above it.
+    pub(super) fn swap_statement(&self, id: StatementId, text: String, splice: &mut Splice) {
+        let lines = self.statement(id).lines.clone();
 
         splice.delete(lines.clone());
         splice.insert(lines.start, Insert::plain(text));
     }
 
-    /// The comment lines right above statement `index`.
-    pub(super) fn attached_text(&self, index: usize) -> &str {
-        self.lines_text(self.prefix(index).attached)
+    /// The comment lines right above statement `id`.
+    pub(super) fn attached_text(&self, id: StatementId) -> &'d str {
+        self.lines_text(self.prefix(id).attached)
     }
 
     /// The line after the last statement that writes the node at `path` or a node below it:
     /// where a new table below it goes. The end of the document when there is none.
-    pub(super) fn end_of(&self, path: &[&str]) -> usize {
-        self.statements()
-            .iter()
+    pub(super) fn end_of(&self, path: &[&str]) -> Line {
+        self.ids()
             .rev()
+            .map(|id| self.statement(id))
             .find(|statement| statement.under(path))
-            .map_or(self.line_count(), |statement| statement.lines.end)
+            .map_or(self.end(), |statement| statement.lines.end)
     }
 
-    /// The last key-value entry of the table at `path`, of `shape`: the last below it for a
-    /// dotted table, the last in its section for the root or a `[header]` table.
-    pub(super) fn last_pair(&self, path: &[&str], shape: Shape) -> Option<usize> {
-        (0..self.statements().len()).rev().find(|&index| {
-            let statement = self.statement(index);
+    /// The last key-value entry of the table at `path`, of `shape`: the last of its dotted keys
+    /// for a dotted table, the last in its section for the root or a `[header]` table.
+    pub(super) fn last_pair(&self, path: &[&str], shape: Shape) -> Option<StatementId> {
+        self.ids()
+            .rev()
+            .find(|&id| self.is_pair_of(id, path, shape))
+    }
 
-            !statement.is_header()
-                && match shape {
-                    Shape::Dotted => statement.under(path),
-                    _ => statement.in_section_of(path),
-                }
-        })
+    /// The first of the dotted keys of the dotted table at `path`.
+    pub(super) fn first_dotted_pair(&self, path: &[&str]) -> Option<StatementId> {
+        self.ids()
+            .find(|&id| self.is_pair_of(id, path, Shape::Dotted))
     }
 
     /// The spacing of the last key-value entry of the table at `path`, of `shape`, or the default
     /// when it has none.
-    pub(super) fn sibling_spacing(&self, path: &[&str], shape: Shape) -> Spacing {
+    pub(super) fn sibling_spacing(&self, path: &[&str], shape: Shape) -> Spacing<'d> {
         self.last_pair(path, shape)
-            .and_then(|index| self.spacing(index))
+            .and_then(|id| self.spacing(id))
             .unwrap_or_default()
     }
 
     /// Where `text`, a new key-value line of the root or the `[header]` table at `path`, goes:
     /// after its last entry, or after its header when it has none. A root with no entry gets it
     /// above the first header and the comments that belong to it, a blank line between them.
-    pub(super) fn pair_slot(&self, path: &[&str], text: String) -> (usize, Insert) {
+    pub(super) fn pair_slot(&self, path: &[&str], text: String) -> (Line, Insert) {
         let plain = Insert::plain(text);
-        let own_header = |statement: &Statement| {
-            statement.is_header()
-                && statement.keys.len() == path.len()
-                && statement.in_section_of(path)
-        };
+        let first = self.ids().next();
 
-        if let Some(index) = self.last_pair(path, Shape::Header) {
-            return (self.statement(index).lines.end, plain);
+        if let Some(id) = self.last_pair(path, Shape::Header) {
+            return (self.statement(id).lines.end, plain);
         }
 
         if !path.is_empty() {
             let end = self
-                .statements()
-                .iter()
-                .find(|statement| own_header(statement))
-                .map_or(self.line_count(), |header| header.lines.end);
+                .ids()
+                .map(|id| self.statement(id))
+                .find(|statement| statement.is_header_of(path))
+                .map_or(self.end(), |header| header.lines.end);
 
             return (end, plain);
         }
 
-        if self.statements().is_empty() {
-            return (self.line_count(), plain);
+        match first {
+            None => (self.end(), plain),
+            Some(first) => (self.prefix(first).attached.start, plain.spaced_after()),
         }
-
-        (self.prefix(0).attached.start, plain.spaced_after())
     }
 
     /// Whether a key-value entry of the root or the `[header]` table at `path` may be written in
     /// place of statement `anchor` once the statements marked `gone` are deleted: whether the
     /// last header left above it is that table's.
-    pub(super) fn pair_fits_at(&self, path: &[&str], anchor: usize, gone: &[bool]) -> bool {
-        let header = (0..anchor)
-            .rev()
-            .find(|&index| !gone[index] && self.statement(index).is_header());
+    pub(super) fn pair_fits_at(&self, path: &[&str], anchor: StatementId, gone: &Marked) -> bool {
+        let header = self
+            .ids_before(anchor)
+            .find(|&id| !gone.has(id) && self.statement(id).is_header());
 
         match header {
             None => path.is_empty(),
-            Some(index) => {
-                let header = self.statement(index);
-
-                !path.is_empty() && header.keys.len() == path.len() && header.in_section_of(path)
-            }
+            Some(id) => !path.is_empty() && self.statement(id).is_header_of(path),
         }
     }
 
     /// Whether a header may be written in place of statement `anchor` once the statements marked
     /// `gone` are deleted: whether no key-value entry left below it would move into its table.
-    pub(super) fn header_fits_at(&self, anchor: usize, gone: &[bool]) -> bool {
-        (anchor + 1..self.statements().len())
-            .find(|&index| !gone[index])
-            .is_none_or(|index| self.statement(index).is_header())
+    pub(super) fn header_fits_at(&self, anchor: StatementId, gone: &Marked) -> bool {
+        self.ids_after(anchor)
+            .find(|&id| !gone.has(id))
+            .is_none_or(|id| self.statement(id).is_header())
     }
 
-    /// Marks the statements of `indexes`.
-    pub(super) fn mask(&self, indexes: &[usize]) -> Vec<bool> {
-        let mut mask = vec![false; self.statements().len()];
+    /// Whether statement `id` is a key-value entry of the table at `path`, of `shape`: one of its
+    /// dotted keys for a dotted table, one in its section for the root or a `[header]` table.
+    fn is_pair_of(&self, id: StatementId, path: &[&str], shape: Shape) -> bool {
+        let statement = self.statement(id);
 
-        for &index in indexes {
-            mask[index] = true;
+        match shape {
+            Shape::Dotted => statement.is_dotted_pair_of(path),
+            _ => !statement.is_header() && statement.in_section_of(path),
         }
-
-        mask
     }
 }

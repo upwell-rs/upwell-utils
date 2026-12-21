@@ -1,5 +1,6 @@
 use std::error::Error;
 
+use super::verify::{holds, lacks};
 use crate::edit::check::NOT_A_MAP;
 use crate::edit::{Document, Edit, Value};
 use crate::{FormatError, FormatErrorKind, Toml};
@@ -356,6 +357,125 @@ fn a_table_replaced_by_a_table_keeps_the_comments_of_its_other_sections() {
     assert_eq!(written, "[a]\nx = 2\n[b]\ny=1\n\n# keep\n\n[d]\n");
 }
 
+/// The dotted table of the TOML spec's own example, with a `[header]` sub-table below it.
+const FRUIT: &str = "[fruit]\napple.color = \"red\"\n\n[fruit.apple.texture]\nsmooth = true\n";
+
+#[test]
+fn a_key_added_to_a_dotted_table_with_a_header_sub_table_follows_its_dotted_keys() {
+    let new = edited(FRUIT, vec![Op::Set("fruit.apple.new", Value::Int(1))]);
+    let taste = edited(FRUIT, vec![Op::Set("fruit.apple.taste", text("sweet"))]);
+    let map_added = edited(
+        "a.b=1\nz=1\n[a.c]\nx=1\n",
+        vec![Op::Set("a.n", map(vec![("q", Value::Int(1))]))],
+    );
+
+    assert_eq!(
+        new,
+        "[fruit]\napple.color = \"red\"\napple.new = 1\n\n[fruit.apple.texture]\nsmooth = true\n"
+    );
+    assert_eq!(
+        taste,
+        "[fruit]\napple.color = \"red\"\napple.taste = \"sweet\"\n\n[fruit.apple.texture]\nsmooth = true\n"
+    );
+    assert_eq!(map_added, "a.b=1\na.n.q=1\nz=1\n[a.c]\nx=1\n");
+    assert_eq!(value_at(&new, &["fruit", "apple", "new"]), Value::Int(1));
+    assert_eq!(value_at(&map_added, &["a", "n", "q"]), Value::Int(1));
+}
+
+#[test]
+fn a_header_table_below_a_dotted_table_set_to_a_value_becomes_one_of_its_dotted_keys() {
+    let spec = edited(FRUIT, vec![Op::Set("fruit.apple.texture", Value::Int(1))]);
+    let before_veg = edited(
+        "[fruit]\napple.color = \"red\"\n# about texture\n[fruit.apple.texture]\nsmooth = true\n[veg]\n",
+        vec![Op::Set("fruit.apple.texture", text("soft"))],
+    );
+
+    assert_eq!(spec, "[fruit]\napple.color = \"red\"\napple.texture = 1\n");
+    assert_eq!(
+        before_veg,
+        "[fruit]\napple.color = \"red\"\n# about texture\napple.texture = \"soft\"\n[veg]\n"
+    );
+    assert_eq!(
+        value_at(&spec, &["fruit", "apple", "texture"]),
+        Value::Int(1)
+    );
+    assert_eq!(
+        value_at(&before_veg, &["fruit", "apple", "texture"]),
+        text("soft")
+    );
+}
+
+#[test]
+fn an_array_of_tables_below_a_dotted_table_set_to_a_value_becomes_one_of_its_dotted_keys() {
+    let source = "a.b=1\nz=1\n[[a.s]]\nu=1\n[t]\nk=1\n";
+
+    let written = edited(source, vec![Op::Set("a.s", Value::Int(1))]);
+
+    assert_eq!(written, "a.b=1\na.s=1\nz=1\n[t]\nk=1\n");
+    assert_eq!(value_at(&written, &["a", "s"]), Value::Int(1));
+}
+
+#[test]
+fn a_dotted_table_after_its_own_header_sub_table_is_replaced_at_its_first_dotted_key() {
+    let source = "[t.a.c]\nx=1\n[t]\na.b=1\n[u]\n";
+
+    let value = edited(source, vec![Op::Set("t.a", Value::Int(5))]);
+    let table = edited(
+        source,
+        vec![Op::Set("t.a", map(vec![("q", Value::Int(1))]))],
+    );
+
+    assert_eq!(value, "[t]\na=5\n[u]\n");
+    assert_eq!(table, "[t]\na.q=1\n[u]\n");
+    assert_eq!(value_at(&value, &["t", "a"]), Value::Int(5));
+    assert_eq!(value_at(&table, &["t", "a", "q"]), Value::Int(1));
+}
+
+/// The check after every edit tells a value written in its place from one written in another
+/// table, so a misplaced write is refused rather than kept.
+#[test]
+fn the_edited_text_is_checked_to_hold_the_edit_at_its_path() {
+    let parse = |text: &str| toml_edit::Document::parse(text.to_string()).expect("TOML");
+    let misplaced = parse("[fruit]\ntexture = 1\n");
+    let placed =
+        parse("[fruit]\napple.texture = 1\ni = { a = [1.5, nan], b = \"x\" }\n[[s]]\nu = true\n");
+    let inline = map(vec![
+        (
+            "a",
+            Value::Seq(vec![Value::Float(1.5), Value::Float(f64::NAN)]),
+        ),
+        ("b", text("x")),
+    ]);
+    let tables = Value::Seq(vec![map(vec![("u", Value::Bool(true))])]);
+
+    assert!(!holds(
+        &misplaced,
+        &["fruit", "apple", "texture"],
+        &Value::Int(1)
+    ));
+    assert!(holds(
+        &placed,
+        &["fruit", "apple", "texture"],
+        &Value::Int(1)
+    ));
+    assert!(!holds(
+        &placed,
+        &["fruit", "apple", "texture"],
+        &Value::Int(2)
+    ));
+    assert!(holds(&placed, &["fruit", "i"], &inline));
+    assert!(holds(&placed, &["fruit", "i", "b"], &text("x")));
+    assert!(!holds(
+        &placed,
+        &["fruit", "i"],
+        &map(vec![("b", text("x"))])
+    ));
+    assert!(holds(&placed, &["s"], &tables));
+    assert!(lacks(&placed, &["fruit", "texture"]));
+    assert!(lacks(&placed, &["s", "u"]));
+    assert!(!lacks(&placed, &["fruit", "i", "a"]));
+}
+
 #[test]
 fn removing_from_an_inline_table_keeps_its_spacing() {
     let written = edited(FILE, vec![Op::Remove("server.inline.b")]);
@@ -482,13 +602,22 @@ fn malformed_text_is_a_syntax_error_with_a_location_and_no_source() {
 /// Documents whose every non-blank line names, in a comment, the node it belongs to (`#a.b`),
 /// or `#free` for a comment that belongs to none, so a test can tell which lines an edit may
 /// touch: split dotted tables, implicit parents, tables out of order, arrays of tables split by
-/// other tables, multi-line values, inline tables, and comments at the start and the end.
-const TAGGED: [&str; 5] = [
+/// other tables, multi-line values, inline tables, dotted tables with `[header]` and `[[array]]`
+/// sub-tables (the TOML spec's `fruit` example, a sub-table written before its parent's header,
+/// and implicit tables and arrays of tables below dotted ones), and comments at the start and
+/// the end.
+const TAGGED: [&str; 11] = [
     "#free top\n\nb.c = 1 #b.c\n\n#free one\n\nz = 4 #z\n\n#free two\n\n#b.d about\nb.d = 3 #b.d\nw = 1 #w\n",
     "x = 1 #x\n\n#free\n\n#a.b about\n[a.b] #a.b\nc = 1 #a.b.c\n[t] #t\ny = 1 #t.y\nq.r = 2 #t.q.r\n\n#free\n\n[a.d] #a.d\ne = 1 #a.d.e\n#free end\n",
     "#free\n\n[[s]] #s\nu = 1 #s.u\n\n#free\n\n[[s.x]] #s.x\ny = 1 #s.x.y\n\n[t] #t\nk = 1 #t.k\n\n#free\n\n[[s]] #s\nu = 2 #s.u\n[d] #d\n",
     "#a top\n#a about\n[a] #a\nx = 1 #a.x\n  d.e = 2 #a.d.e\ni = { m = 1, n = 2 } #a.i\n\n[a.sub] #a.sub\nz = 3 #a.sub.z\n[r] #r\n#r.v about\nv = [ #r.v\n  1, #r.v\n  2, #r.v\n] #r.v\n#free end",
     "[p.q] #p.q\nk = 1 #p.q.k\n\n#free\n\n[p] #p\nj = 2 #p.j\n\n#free\n\n[p.r] #p.r\n",
+    "[fruit] #fruit\napple.color = \"red\" #fruit.apple.color\n\n#free\n\n#fruit.apple.texture about\n[fruit.apple.texture] #fruit.apple.texture\nsmooth = true #fruit.apple.texture.smooth\n[[fruit.apple.seeds]] #fruit.apple.seeds\nn = 1 #fruit.apple.seeds.n\n[veg] #veg\nk = 1 #veg.k\n",
+    "a.b = 1 #a.b\nz = 1 #z\n[[a.s]] #a.s\nu = 1 #a.s.u\n[a.c] #a.c\nx = 1 #a.c.x\n[t] #t\nk = 1 #t.k\n",
+    "[t.a.c] #t.a.c\nx = 1 #t.a.c.x\n\n#free\n\n[t] #t\na.b = 1 #t.a.b\n[u] #u\n",
+    "[fruit] #fruit\napple.color = 1 #fruit.apple.color\n[fruit.apple.x.y] #fruit.apple.x.y\nk = 1 #fruit.apple.x.y.k\n",
+    "[t.a.b.c] #t.a.b.c\nx = 1 #t.a.b.c.x\n[t] #t\na.b.y = 1 #t.a.b.y\n  a.q = 2 #t.a.q\n[u] #u\n",
+    "a.b.c = 1 #a.b.c\n[[a.b.s]] #a.b.s\nu = 1 #a.b.s.u\n[[a.b.s]] #a.b.s\nu = 2 #a.b.s.u\n[a.b.t] #a.b.t\n",
 ];
 
 /// The node `line` names, when it names one.
@@ -521,14 +650,30 @@ fn without(text: &str, path: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The key path of every node of `source` that an edit can name, parents first, and whether
-/// each is a value.
-fn paths(source: &str) -> Vec<(Vec<String>, bool)> {
-    fn walk(table: &toml_edit::Table, at: &[String], found: &mut Vec<(Vec<String>, bool)>) {
+/// What a node of a fixture is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Node {
+    /// A value, an inline table included.
+    Value,
+    /// A table that is not inline.
+    Table,
+    /// An array of tables.
+    Tables,
+}
+
+/// The key path of every node of `source` that an edit can name, parents first, and what each
+/// is.
+fn paths(source: &str) -> Vec<(Vec<String>, Node)> {
+    fn walk(table: &toml_edit::Table, at: &[String], found: &mut Vec<(Vec<String>, Node)>) {
         for (key, item) in table.iter() {
             let path: Vec<String> = at.iter().cloned().chain([key.to_string()]).collect();
+            let node = match item {
+                toml_edit::Item::Table(_) => Node::Table,
+                toml_edit::Item::ArrayOfTables(_) => Node::Tables,
+                _ => Node::Value,
+            };
 
-            found.push((path.clone(), item.is_value()));
+            found.push((path.clone(), node));
 
             if let toml_edit::Item::Table(child) = item {
                 walk(child, &path, found);
@@ -562,6 +707,21 @@ fn tree_without(mut table: ::toml::Table, path: &[&str]) -> ::toml::Table {
     });
 
     parent.remove(*last);
+
+    table
+}
+
+/// `table` with the node at the non-empty `path`, whose parents are tables, set to `value`.
+fn tree_with(mut table: ::toml::Table, path: &[&str], value: ::toml::Value) -> ::toml::Table {
+    let (last, parents) = path.split_last().expect("a non-empty path");
+    let parent = parents.iter().fold(&mut table, |current, key| {
+        current
+            .get_mut(*key)
+            .and_then(::toml::Value::as_table_mut)
+            .expect("a parent table")
+    });
+
+    parent.insert((*last).to_string(), value);
 
     table
 }
@@ -644,8 +804,8 @@ fn an_edit_leaves_every_line_of_every_other_node_in_place() {
 #[test]
 fn setting_a_value_leaves_every_other_line_as_it_was() {
     for source in TAGGED {
-        for (path, is_value) in paths(source) {
-            if !is_value {
+        for (path, node) in paths(source) {
+            if node != Node::Value {
                 continue;
             }
 
@@ -654,8 +814,68 @@ fn setting_a_value_leaves_every_other_line_as_it_was() {
             let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
 
             assert_eq!(
+                value_at(&written, &keys),
+                Value::Int(7),
+                "{dotted}:\n{written}"
+            );
+            assert_eq!(
                 without(&written, &keys),
                 without(source, &keys),
+                "{dotted}:\n{written}"
+            );
+        }
+    }
+}
+
+/// Setting any node, a table or an array of tables included, to a plain value leaves every line
+/// of every other node, and every comment of none, in place, and the edited text reads as the
+/// tree with the node replaced.
+#[test]
+fn setting_every_node_to_a_value_leaves_every_other_node_in_place() {
+    for source in TAGGED {
+        for (path, _) in paths(source) {
+            let dotted = path.join(".");
+            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
+            let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
+
+            assert_eq!(
+                tree(&written),
+                tree_with(tree(source), &keys, ::toml::Value::Integer(7)),
+                "{dotted}:\n{written}"
+            );
+            assert_eq!(
+                others(&written, &keys),
+                others(source, &keys),
+                "{dotted}:\n{written}"
+            );
+        }
+    }
+}
+
+/// Adding a key to any table, the root included, adds only that key: every tagged line stays
+/// in its order, and the edited text reads as the tree with the key added.
+#[test]
+fn adding_a_key_to_every_table_leaves_every_other_node_in_place() {
+    for source in TAGGED {
+        let tables = paths(source)
+            .into_iter()
+            .filter(|(_, node)| *node == Node::Table)
+            .map(|(path, _)| path);
+
+        for table in std::iter::once(Vec::new()).chain(tables) {
+            let path: Vec<String> = table.into_iter().chain(["added".to_string()]).collect();
+            let dotted = path.join(".");
+            let keys: Vec<&str> = path.iter().map(String::as_str).collect();
+            let written = applied(source, &[Op::Set(&dotted, Value::Int(7))]);
+
+            assert_eq!(
+                tree(&written),
+                tree_with(tree(source), &keys, ::toml::Value::Integer(7)),
+                "{dotted}:\n{written}"
+            );
+            assert_eq!(
+                others(&written, &keys),
+                others(source, &keys),
                 "{dotted}:\n{written}"
             );
         }
