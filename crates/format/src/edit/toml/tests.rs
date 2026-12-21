@@ -1,5 +1,6 @@
 use std::error::Error;
 
+use crate::edit::check::NOT_A_MAP;
 use crate::edit::{Document, Edit, Value};
 use crate::{FormatError, FormatErrorKind, Toml};
 
@@ -130,6 +131,63 @@ fn a_removed_key_takes_its_comments_but_not_the_ones_above_a_blank_line() {
 }
 
 #[test]
+fn removing_the_last_key_of_a_table_keeps_the_comments_above_a_blank_line() {
+    let source = "[a]\nx = 1\n\n# about the section below\n\ny = 2\n";
+
+    let written = edited(source, vec![Op::Remove("a.y")]);
+
+    assert_eq!(written, "[a]\nx = 1\n\n# about the section below\n\n");
+}
+
+#[test]
+fn removing_the_last_root_key_moves_the_comments_above_a_blank_line_to_the_next_header() {
+    let source = "x = 1\n\n# about the section below\n\ny = 2\n[t]\nz = 3\n";
+
+    let written = edited(source, vec![Op::Remove("y")]);
+
+    assert_eq!(
+        written,
+        "x = 1\n\n# about the section below\n\n[t]\nz = 3\n"
+    );
+}
+
+#[test]
+fn removing_a_header_table_keeps_the_comments_above_a_blank_line_before_it() {
+    let source = "x = 1\n\n# about x\n\n# about a\n[a]\nb = 1\n\n[c]\n";
+
+    let written = edited(source, vec![Op::Remove("a")]);
+
+    assert_eq!(written, "x = 1\n\n# about x\n\n[c]\n");
+}
+
+#[test]
+fn a_header_table_set_to_a_value_is_spaced_like_its_siblings_and_keeps_its_comments() {
+    let source = "x = 1\n\n# about a\n[a]\nb = 1\n\n[c]\n";
+
+    let written = edited(source, vec![Op::Set("a", Value::Int(5))]);
+
+    assert_eq!(written, "x = 1\n\n# about a\na = 5\n\n[c]\n");
+}
+
+#[test]
+fn an_array_of_tables_set_to_a_value_is_spaced_like_its_siblings_and_keeps_its_comments() {
+    let source = "x=1\n\n# about a\n[[a]]\nb = 1\n";
+
+    let written = edited(source, vec![Op::Set("a", Value::Seq(Vec::new()))]);
+
+    assert_eq!(written, "x=1\n\n# about a\na=[]\n");
+}
+
+#[test]
+fn an_array_of_tables_set_to_a_map_keeps_the_place_and_comments_of_its_first_table() {
+    let source = "x = 1\n\n# servers\n[[s]]\nu = 1\n";
+
+    let written = edited(source, vec![Op::Set("s", map(vec![("u", Value::Int(2))]))]);
+
+    assert_eq!(written, "x = 1\n\n# servers\n[s]\nu = 2\n");
+}
+
+#[test]
 fn removing_from_an_inline_table_keeps_its_spacing() {
     let written = edited(FILE, vec![Op::Remove("server.inline.b")]);
 
@@ -223,7 +281,7 @@ fn a_path_through_a_value_or_an_array_of_tables_is_not_a_map() {
 
         assert_eq!(error.kind(), FormatErrorKind::Data, "{path}");
         assert_eq!(error.path(), Some(path));
-        assert!(error.reason().is_some(), "{path}");
+        assert_eq!(error.reason(), Some(NOT_A_MAP), "{path}");
         assert!(error.source().is_none(), "{path}");
     }
 }
