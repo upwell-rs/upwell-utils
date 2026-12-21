@@ -1,0 +1,198 @@
+//! The text an edit writes: values, key-value lines and tables, rendered by `toml_edit`.
+
+use toml_edit::{
+    Array, ArrayOfTables, DocumentMut, InlineTable, Item, Key, Table, Value as TomlValue,
+};
+
+use super::super::Value;
+use super::super::check::Fault;
+
+/// The reason for a null, which the limits refuse first.
+const NULL: &str = "the format has no null";
+
+/// The reason for an integer outside `i64`, which the limits refuse first.
+const INT_OUT_OF_RANGE: &str = "the integer is outside the format's range (i64)";
+
+/// How a table that holds a new table writes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Style {
+    /// As a `[header]` table, below a standard table or the root.
+    Header,
+    /// As dotted keys (`a.b = 1`), below a dotted table.
+    Dotted,
+}
+
+/// The whitespace around a key-value entry: its indentation, the space before `=` and the
+/// space after it.
+pub(super) struct Spacing {
+    indent: String,
+    before_equals: String,
+    after_equals: String,
+}
+
+impl Default for Spacing {
+    /// No indentation and one space on each side of `=`.
+    fn default() -> Self {
+        Self::new("", " ", " ")
+    }
+}
+
+impl Spacing {
+    /// The spacing with `indent` before the keys, and `before` and `after` around `=`.
+    pub(super) fn new(indent: &str, before: &str, after: &str) -> Self {
+        Self {
+            indent: indent.to_string(),
+            before_equals: before.to_string(),
+            after_equals: after.to_string(),
+        }
+    }
+
+    /// The line that writes `value` at the dotted `keys`.
+    fn line(&self, keys: &[&str], value: &TomlValue) -> String {
+        let keys: Vec<String> = keys
+            .iter()
+            .map(|key| Key::new(*key).display_repr().into_owned())
+            .collect();
+
+        format!(
+            "{}{}{}={}{value}\n",
+            self.indent,
+            keys.join("."),
+            self.before_equals,
+            self.after_equals,
+        )
+    }
+}
+
+/// The lines that write `value` at the dotted `keys`, spaced by `spacing`: one line, or in the
+/// dotted style a line for each value below a non-empty map.
+pub(super) fn pair_text(
+    spacing: &Spacing,
+    keys: &[&str],
+    value: &Value,
+    style: Style,
+) -> Result<String, Fault> {
+    match value {
+        Value::Map(entries) if style == Style::Dotted && !entries.is_empty() => {
+            let mut text = String::new();
+
+            for (key, item) in entries {
+                let nested: Vec<&str> = keys.iter().copied().chain([key.as_str()]).collect();
+
+                text.push_str(&pair_text(spacing, &nested, item, style)?);
+            }
+
+            Ok(text)
+        }
+        _ => Ok(spacing.line(keys, &inline(value)?)),
+    }
+}
+
+/// The text of the table `entries` at `parents` and `key`, as `[header]` tables: its own header
+/// first unless it holds only tables, then its sub-tables.
+pub(super) fn table_text(
+    parents: &[&str],
+    key: &str,
+    entries: &[(String, Value)],
+) -> Result<String, Fault> {
+    Ok(document_text(parents, key, Item::Table(table(entries)?)))
+}
+
+/// The text of one table `entries` of the array of tables at `parents` and `key`: its
+/// `[[header]]` line, then its entries and sub-tables.
+pub(super) fn element_text(
+    parents: &[&str],
+    key: &str,
+    entries: &[(String, Value)],
+) -> Result<String, Fault> {
+    let mut array = ArrayOfTables::new();
+    let mut element = table(entries)?;
+
+    element.set_implicit(false);
+    array.push(element);
+
+    Ok(document_text(parents, key, Item::ArrayOfTables(array)))
+}
+
+/// Whether a `[header]` table of `entries` writes a header of its own: unless it holds only
+/// tables.
+pub(super) fn writes_header(entries: &[(String, Value)]) -> bool {
+    entries.is_empty()
+        || entries
+            .iter()
+            .any(|(_, item)| !matches!(item, Value::Map(_)))
+}
+
+/// Whether `items` is a non-empty sequence of maps, which an array of tables can hold.
+pub(super) fn is_tables(items: &[Value]) -> bool {
+    !items.is_empty() && items.iter().all(|item| matches!(item, Value::Map(_)))
+}
+
+/// `value` as a value: a map becomes an inline table.
+pub(super) fn inline(value: &Value) -> Result<TomlValue, Fault> {
+    let converted = match value {
+        Value::Null => return Err(Fault::new(NULL)),
+        Value::Bool(boolean) => TomlValue::from(*boolean),
+        Value::Int(int) => {
+            let int = i64::try_from(*int).map_err(|_| Fault::new(INT_OUT_OF_RANGE))?;
+
+            TomlValue::from(int)
+        }
+        Value::Float(float) => TomlValue::from(*float),
+        Value::Str(text) => TomlValue::from(text.as_str()),
+        Value::Seq(items) => {
+            TomlValue::Array(items.iter().map(inline).collect::<Result<Array, _>>()?)
+        }
+        Value::Map(entries) => TomlValue::InlineTable(
+            entries
+                .iter()
+                .map(|(key, item)| Ok((key.as_str(), inline(item)?)))
+                .collect::<Result<InlineTable, _>>()?,
+        ),
+    };
+
+    Ok(converted)
+}
+
+/// The text of a document that holds only `item`, at `parents` and `key`, below tables that
+/// write no header.
+fn document_text(parents: &[&str], key: &str, item: Item) -> String {
+    let mut name = key;
+    let mut item = item;
+    let mut document = DocumentMut::new();
+
+    for parent in parents.iter().rev() {
+        let mut table = Table::new();
+
+        table.set_implicit(true);
+        table.insert(name, item);
+        item = Item::Table(table);
+        name = parent;
+    }
+
+    document.as_table_mut().insert(name, item);
+
+    document.to_string()
+}
+
+/// `value` as a new item of a `[header]` table: a map becomes a `[header]` table too.
+fn new_item(value: &Value) -> Result<Item, Fault> {
+    match value {
+        Value::Map(entries) => Ok(Item::Table(table(entries)?)),
+        _ => Ok(Item::Value(inline(value)?)),
+    }
+}
+
+/// `entries` as a `[header]` table. A table holding only tables is implicit, so it gets no
+/// header of its own.
+fn table(entries: &[(String, Value)]) -> Result<Table, Fault> {
+    let mut table = Table::new();
+
+    for (key, item) in entries {
+        table.insert(key, new_item(item)?);
+    }
+
+    table.set_implicit(!writes_header(entries));
+
+    Ok(table)
+}

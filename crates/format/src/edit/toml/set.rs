@@ -1,0 +1,166 @@
+//! What setting a node changes in the text: a value replaced in place, or a new entry or table
+//! written at the end of its table.
+
+use toml_edit::Value as TomlValue;
+
+use super::super::check::{Fault, not_a_map};
+use super::super::{Value, tree};
+use super::inline;
+use super::layout::{Layout, Shape};
+use super::render::{Style, inline as inline_value, pair_text, table_text};
+use super::replace;
+use super::splice::{Change, Insert, Splice};
+use crate::{Format, FormatError, Toml};
+
+/// The reason for an edit the editor could not write into the document. The edit is refused
+/// and the document stays as it was.
+const UNWRITABLE: &str = "the edit cannot be written into the document";
+
+/// Why an edit is refused.
+pub(super) enum Refusal {
+    /// A node on the path is not a map.
+    NotAMap,
+    /// The value cannot be written.
+    Fault(Fault),
+    /// The editor could not lay the edit out in the document.
+    Unwritable,
+}
+
+impl From<Fault> for Refusal {
+    fn from(fault: Fault) -> Self {
+        Self::Fault(fault)
+    }
+}
+
+impl Refusal {
+    /// The error for an edit at `path` refused this way.
+    pub(super) fn into_error(self, path: &[&str]) -> FormatError {
+        match self {
+            Self::NotAMap => not_a_map(Toml::ID, path),
+            Self::Fault(fault) => fault.into_error(Toml::ID, path),
+            Self::Unwritable => Fault::new(UNWRITABLE).into_error(Toml::ID, path),
+        }
+    }
+}
+
+/// What setting the node at the non-empty `path` of `layout` to `value` changes.
+pub(super) fn set(layout: &Layout<'_>, path: &[&str], value: &Value) -> Result<Change, Refusal> {
+    let Some((last, parents)) = path.split_last() else {
+        return Err(Refusal::Unwritable);
+    };
+
+    for depth in 0..parents.len() {
+        let at = &path[..=depth];
+
+        match layout.shape(at) {
+            None => {
+                let nested = tree::nest(&path[depth + 1..], value);
+
+                return insert(layout, &path[..depth], path[depth], &nested);
+            }
+            Some(Shape::Header | Shape::Implicit | Shape::Dotted) => {}
+            Some(Shape::Inline) => return set_inline(layout, at, &path[depth + 1..], value),
+            Some(_) => return Err(Refusal::NotAMap),
+        }
+    }
+
+    match layout.shape(path) {
+        None => insert(layout, parents, last, value),
+        Some(Shape::Value | Shape::Inline) => {
+            let span = layout.value_span(path).ok_or(Refusal::Unwritable)?;
+
+            Ok(Change::Value {
+                span,
+                text: inline_value(value)?.to_string(),
+            })
+        }
+        Some(old) => replace::replace(layout, parents, last, old, value),
+    }
+}
+
+/// What a set of `rest` below the inline table at `at` to `value` changes: the inline table,
+/// written again with its spacing.
+fn set_inline(
+    layout: &Layout<'_>,
+    at: &[&str],
+    rest: &[&str],
+    value: &Value,
+) -> Result<Change, Refusal> {
+    let (span, mut edited) = parse_value(layout, at)?;
+
+    inline::set(&mut edited, rest, value)?;
+
+    Ok(Change::Value {
+        span,
+        text: edited.to_string(),
+    })
+}
+
+/// The place of the value at `at` and the value parsed from it, for an edit inside it.
+pub(super) fn parse_value(
+    layout: &Layout<'_>,
+    at: &[&str],
+) -> Result<(std::ops::Range<usize>, TomlValue), Refusal> {
+    let span = layout.value_span(at).ok_or(Refusal::Unwritable)?;
+    let parsed = layout.text()[span.clone()]
+        .parse::<TomlValue>()
+        .map_err(|_| Refusal::Unwritable)?;
+
+    Ok((span, parsed))
+}
+
+/// What adding `key` = `value` to the table at `table`, which does not hold `key`, changes. A
+/// dotted table gets dotted keys after its last one. The root or a `[header]` table gets a value
+/// after its last entry and a map as a new `[header]` table after its last sub-table; a table
+/// with no header of its own gets one, above its first sub-table, for a value.
+fn insert(
+    layout: &Layout<'_>,
+    table: &[&str],
+    key: &str,
+    value: &Value,
+) -> Result<Change, Refusal> {
+    let shape = layout.shape(table).ok_or(Refusal::Unwritable)?;
+    let mut splice = Splice::new(layout.line_count());
+
+    match (shape, value) {
+        (Shape::Dotted, _) => {
+            let last = layout.last_pair(table, shape).ok_or(Refusal::Unwritable)?;
+            let statement = layout.statement(last);
+            let keys: Vec<&str> = table[statement.table.len()..]
+                .iter()
+                .copied()
+                .chain([key])
+                .collect();
+            let spacing = layout.spacing(last).unwrap_or_default();
+            let text = pair_text(&spacing, &keys, value, Style::Dotted)?;
+
+            splice.insert(statement.lines.end, Insert::plain(text));
+        }
+        (_, Value::Map(entries)) => {
+            let text = table_text(table, key, entries)?;
+
+            splice.insert(layout.end_of(table), Insert::plain(text).spaced_before());
+        }
+        (Shape::Implicit, _) => {
+            let (name, parents) = table.split_last().ok_or(Refusal::Unwritable)?;
+            let first = layout
+                .under(table)
+                .first()
+                .copied()
+                .ok_or(Refusal::Unwritable)?;
+            let text = table_text(parents, name, &[(key.to_string(), value.clone())])?;
+            let insert = Insert::plain(text).spaced_before().spaced_after();
+
+            splice.insert(layout.prefix(first).attached.start, insert);
+        }
+        _ => {
+            let spacing = layout.sibling_spacing(table, shape);
+            let text = pair_text(&spacing, &[key], value, Style::Header)?;
+            let (line, insert) = layout.pair_slot(table, text);
+
+            splice.insert(line, insert);
+        }
+    }
+
+    Ok(Change::Lines(splice))
+}

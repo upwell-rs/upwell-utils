@@ -1,0 +1,93 @@
+//! What removing a node changes in the text: its statements go, with the comments right above
+//! them, and a table it leaves empty is shown by a header of its own.
+
+use super::inline;
+use super::layout::{Layout, Shape};
+use super::render::table_text;
+use super::set::{Refusal, parse_value};
+use super::splice::{Change, Insert, Splice};
+
+/// What removing the node at the non-empty `path` of `layout` changes, or `None` when the
+/// document holds none there.
+pub(super) fn remove(layout: &Layout<'_>, path: &[&str]) -> Result<Option<Change>, Refusal> {
+    let Some((_, parents)) = path.split_last() else {
+        return Ok(None);
+    };
+
+    for depth in 0..parents.len() {
+        let at = &path[..=depth];
+
+        match layout.shape(at) {
+            Some(Shape::Header | Shape::Implicit | Shape::Dotted) => {}
+            Some(Shape::Inline) => return remove_inline(layout, at, &path[depth + 1..]),
+            _ => return Ok(None),
+        }
+    }
+
+    match layout.shape(path) {
+        Some(_) => removed(layout, path, parents).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// What removing the node at `path`, in the table at `parents`, changes.
+fn removed(layout: &Layout<'_>, path: &[&str], parents: &[&str]) -> Result<Change, Refusal> {
+    let under = layout.under(path);
+    let mut splice = Splice::new(layout.line_count());
+
+    layout.drop_statements(&under, None, &mut splice);
+    show_emptied(layout, parents, &under, &mut splice)?;
+
+    Ok(Change::Lines(splice))
+}
+
+/// What removing `rest` below the inline table at `at` changes: the inline table, written again
+/// with its spacing.
+fn remove_inline(
+    layout: &Layout<'_>,
+    at: &[&str],
+    rest: &[&str],
+) -> Result<Option<Change>, Refusal> {
+    let (span, mut edited) = parse_value(layout, at)?;
+
+    if !inline::remove(&mut edited, rest) {
+        return Ok(None);
+    }
+
+    Ok(Some(Change::Value {
+        span,
+        text: edited.to_string(),
+    }))
+}
+
+/// Writes a header for the table at `table` when removing the node written by the statements
+/// `under` leaves it empty and it has none of its own (a dotted or implicit table), so it still
+/// reads as a table. The header goes in place of the first removed line when no entry below it
+/// would move into the table, else after the last table below the one that holds its lines.
+fn show_emptied(
+    layout: &Layout<'_>,
+    table: &[&str],
+    under: &[usize],
+    splice: &mut Splice,
+) -> Result<(), Refusal> {
+    if !matches!(layout.shape(table), Some(Shape::Dotted | Shape::Implicit))
+        || layout.entries(table) != 1
+    {
+        return Ok(());
+    }
+
+    let (name, parents) = table.split_last().ok_or(Refusal::Unwritable)?;
+    let anchor = under.first().copied().ok_or(Refusal::Unwritable)?;
+    let text = table_text(parents, name, &[])?;
+
+    if layout.header_fits_at(anchor, &layout.mask(under)) {
+        splice.insert(layout.statement(anchor).lines.start, Insert::plain(text));
+    } else {
+        let depth = layout.statement(anchor).table.len();
+        let section = table.get(..depth).unwrap_or(table);
+
+        splice.insert(layout.end_of(section), Insert::plain(text).spaced_before());
+    }
+
+    Ok(())
+}
