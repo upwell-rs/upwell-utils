@@ -52,3 +52,40 @@ fn an_out_of_range_index_is_unsupported() {
         assert_eq!(error.reason(), Some("format index out of range"));
     }
 }
+
+#[cfg(all(feature = "json", feature = "toml"))]
+mod real_formats {
+    use super::EditSet;
+    use crate::edit::Edits;
+    use crate::{FormatSet, Json, Key, Toml};
+
+    const TEXT: &str = "# server settings\n[server]\nport = 80\n";
+    const EDITED: &str = "# server settings\n[server]\nport = 8080\nhost = \"example.org\"\n";
+
+    fn edits() -> Edits {
+        let mut edits = Edits::new();
+
+        edits
+            .set(&["server", "port"], &8080)
+            .expect("an integer is a value")
+            .set(&["server", "host"], "example.org")
+            .expect("a string is a value");
+
+        edits
+    }
+
+    #[test]
+    fn a_set_edits_a_document_with_the_format_found_by_extension() {
+        type Pair = (Json, Toml);
+
+        let index = Pair::find_writer(Key::Extension("toml")).expect("the set holds TOML");
+        let edits = edits();
+
+        assert_eq!(index, 1);
+        assert_eq!(
+            Pair::edit(index, TEXT, &edits).expect("the edit applies"),
+            EDITED
+        );
+        assert_eq!(edits.apply::<Toml>(TEXT).expect("the edit applies"), EDITED);
+    }
+}
