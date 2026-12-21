@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::formats::float_sweep::assert_floats_round_trip;
-use crate::formats::testing::{Point, decode_failure, round_trip};
+use crate::formats::testing::{Point, decode_error, decode_failure, round_trip};
 use crate::{Decode, FormatErrorKind, Json5};
 
 #[test]
@@ -21,9 +21,7 @@ fn json5_locates_a_syntax_error() {
 
 #[test]
 fn json5_invalid_utf8_is_a_syntax_error() {
-    let error = decode_failure::<Json5, Point>(b"\xff");
-
-    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    let _ = decode_error::<Json5, Point>(b"\xff", FormatErrorKind::Syntax);
 }
 
 #[cfg(feature = "json")]
@@ -97,10 +95,8 @@ fn json5_does_not_count_brackets_in_strings_or_comments() {
 
 #[test]
 fn json5_wrong_type_is_a_data_error() {
-    let port = <Json5 as Decode<Typed>>::decode(br#"{"port": "80", "on": true}"#)
-        .expect_err("a string is not a port");
-    let on = <Json5 as Decode<Typed>>::decode(br#"{"port": 80, "on": "yes"}"#)
-        .expect_err("a string is not a bool");
+    let port = decode_failure::<Json5, Typed>(br#"{"port": "80", "on": true}"#);
+    let on = decode_failure::<Json5, Typed>(br#"{"port": 80, "on": "yes"}"#);
 
     assert_eq!(port.kind(), FormatErrorKind::Data);
     assert_eq!(on.kind(), FormatErrorKind::Data);
@@ -109,8 +105,7 @@ fn json5_wrong_type_is_a_data_error() {
 #[test]
 fn json5_malformed_numbers_are_syntax_errors() {
     for input in ["[1-2]", "1.2.3", "1e5e5"] {
-        let error = <Json5 as Decode<Vec<i32>>>::decode(input.as_bytes())
-            .expect_err("the number is malformed");
+        let error = decode_failure::<Json5, Vec<i32>>(input.as_bytes());
 
         assert_eq!(error.kind(), FormatErrorKind::Syntax, "{input}");
     }
@@ -174,10 +169,7 @@ fn json5_rejects_deep_nesting_after_a_swallowed_string_error() {
     let deep = "[".repeat(200_000);
     let input = format!("{{s: \"x\n, a: {deep}]]], t: \"}}");
 
-    let error = <Json5 as Decode<Swallowing>>::decode(input.as_bytes())
-        .expect_err("the string is not terminated");
-
-    assert_eq!(error.kind(), FormatErrorKind::Syntax);
+    let _ = decode_error::<Json5, Swallowing>(input.as_bytes(), FormatErrorKind::Syntax);
 }
 
 /// `T` read from the field, or its default when that read fails, as `serde_with`'s
@@ -223,8 +215,7 @@ fn assert_lenient_field_fails<T>()
 where
     T: Default + for<'de> Deserialize<'de> + std::fmt::Debug,
 {
-    let error = <Json5 as Decode<Lenient<T>>>::decode(&brackets_in_a_string())
-        .expect_err("the string holds no field a");
+    let error = decode_failure::<Json5, Lenient<T>>(&brackets_in_a_string());
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert!(error.location().is_none());
@@ -240,10 +231,7 @@ fn json5_lenient_fields_never_parse_inside_a_string() {
 
 #[test]
 fn json5_too_large_an_integer_is_a_data_error() {
-    let error = <Json5 as Decode<u8>>::decode(b"18446744073709551615")
-        .expect_err("the integer does not fit a u8");
-
-    assert_eq!(error.kind(), FormatErrorKind::Data);
+    let _ = decode_error::<Json5, u8>(b"18446744073709551615", FormatErrorKind::Data);
 }
 
 #[test]

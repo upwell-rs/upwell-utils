@@ -2,7 +2,7 @@
 //! refuses what it cannot, with the path of the offending node.
 
 use crate::FormatErrorKind;
-use crate::edit::testing::{segments, set_error, string};
+use crate::edit::testing::{Op, applied, set_error, string};
 use crate::edit::{Document, Edit, Value};
 
 #[cfg(any(feature = "json", feature = "sonic-rs"))]
@@ -29,43 +29,17 @@ const JSON5: &str = r#"// Settings for the app.
 }
 "#;
 
-fn sets<F: Edit>(text: &str, edits: &[(&str, Value)]) -> String {
-    let mut document = F::open(text).expect("the fixture opens");
-
-    for (path, value) in edits {
-        document
-            .set(&segments(path), value)
-            .expect("the set applies");
-    }
-
-    document.finish().expect("the document writes")
-}
-
-fn removes<F: Edit>(text: &str, paths: &[&str]) -> String {
-    let mut document = F::open(text).expect("the fixture opens");
-
-    for path in paths {
-        assert!(
-            document
-                .remove(&segments(path))
-                .expect("the remove applies")
-        );
-    }
-
-    document.finish().expect("the document writes")
-}
-
 #[cfg(any(feature = "json", feature = "sonic-rs"))]
 fn assert_preserves_strict_json<F: Edit>() {
-    let set = sets::<F>(JSON, &[("server.host", string("example.org"))]);
-    let added = sets::<F>(
+    let set = applied::<F>(JSON, &[Op::Set("server.host", string("example.org"))]);
+    let added = applied::<F>(
         JSON,
         &[
-            ("debug", Value::Bool(true)),
-            ("logging.level.root", string("debug")),
+            Op::Set("debug", Value::Bool(true)),
+            Op::Set("logging.level.root", string("debug")),
         ],
     );
-    let removed = removes::<F>(JSON, &["name", "hosts"]);
+    let removed = applied::<F>(JSON, &[Op::Remove("name"), Op::Remove("hosts")]);
 
     assert_eq!(set, JSON.replace("\"localhost\"", "\"example.org\""));
     assert_eq!(
@@ -124,9 +98,12 @@ mod json {
     #[test]
     fn a_comment_and_an_unquoted_key_survive_and_the_new_value_is_strict_json() {
         let text = "{\n  // the port\n  port: 80,\n}\n";
-        let written = sets::<Json>(
+        let written = applied::<Json>(
             text,
-            &[("name", string("app")), ("ratio", Value::Float(1.5))],
+            &[
+                Op::Set("name", string("app")),
+                Op::Set("ratio", Value::Float(1.5)),
+            ],
         );
 
         assert!(written.contains("// the port"), "{written}");
@@ -142,7 +119,7 @@ mod json {
 
     #[test]
     fn a_one_line_object_is_spread_over_lines_to_take_a_key() {
-        let written = sets::<Json>(JSON, &[("server.inline.b", Value::Float(1.5))]);
+        let written = applied::<Json>(JSON, &[Op::Set("server.inline.b", Value::Float(1.5))]);
 
         assert_eq!(
             written,
@@ -155,11 +132,11 @@ mod json {
 
     #[test]
     fn an_empty_text_is_a_new_document() {
-        let written = sets::<Json>(
+        let written = applied::<Json>(
             " \n",
             &[
-                ("server.port", Value::Int(8080)),
-                ("ratio", Value::Float(2.0)),
+                Op::Set("server.port", Value::Int(8080)),
+                Op::Set("ratio", Value::Float(2.0)),
             ],
         );
 
@@ -217,11 +194,11 @@ mod json5 {
 
     #[test]
     fn comments_unquoted_keys_and_trailing_commas_survive() {
-        let written = sets::<Json5>(
+        let written = applied::<Json5>(
             JSON5,
             &[
-                ("server.host", string("example.org")),
-                ("ratio", Value::Float(f64::NEG_INFINITY)),
+                Op::Set("server.host", string("example.org")),
+                Op::Set("ratio", Value::Float(f64::NEG_INFINITY)),
             ],
         );
 
@@ -235,11 +212,11 @@ mod json5 {
 
     #[test]
     fn a_new_key_is_written_like_its_siblings() {
-        let written = sets::<Json5>(
+        let written = applied::<Json5>(
             JSON5,
             &[
-                ("debug", Value::Bool(true)),
-                ("logging.level.root", string("debug")),
+                Op::Set("debug", Value::Bool(true)),
+                Op::Set("logging.level.root", string("debug")),
             ],
         );
 
@@ -254,21 +231,21 @@ mod json5 {
 
     #[test]
     fn a_single_quoted_object_gets_single_quoted_keys() {
-        let written = sets::<Json5>("{ 'a': 1 }", &[("my-key", Value::Int(2))]);
+        let written = applied::<Json5>("{ 'a': 1 }", &[Op::Set("my-key", Value::Int(2))]);
 
         assert_eq!(written, "{\n  'a': 1,\n  'my-key': 2\n}");
     }
 
     #[test]
     fn a_key_that_is_not_an_identifier_keeps_its_quotes() {
-        let written = sets::<Json5>(JSON5, &[("my-key", Value::Int(1))]);
+        let written = applied::<Json5>(JSON5, &[Op::Set("my-key", Value::Int(1))]);
 
         assert!(written.contains("  \"my-key\": 1,\n"), "{written}");
     }
 
     #[test]
     fn a_removed_key_takes_its_comma_and_comment() {
-        let written = removes::<Json5>(JSON5, &["name", "ratio"]);
+        let written = applied::<Json5>(JSON5, &[Op::Remove("name"), Op::Remove("ratio")]);
 
         assert_eq!(
             written,
@@ -280,7 +257,7 @@ mod json5 {
 
     #[test]
     fn a_float_with_no_fraction_is_written_as_a_float() {
-        let written = sets::<Json5>(JSON5, &[("ratio", Value::Float(2.0))]);
+        let written = applied::<Json5>(JSON5, &[Op::Set("ratio", Value::Float(2.0))]);
 
         assert!(written.contains("ratio: 2.0"), "{written}");
     }

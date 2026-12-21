@@ -61,10 +61,8 @@ fn on_small_stack<R: Send + 'static>(decode: impl FnOnce() -> R + Send + 'static
 
 #[test]
 fn msgpack_rejects_deep_arrays_on_a_small_stack() {
-    let error = on_small_stack(|| {
-        <MessagePack as Decode<serde_json::Value>>::decode(&nested_arrays(700))
-            .expect_err("700 levels is past the limit")
-    });
+    let error =
+        on_small_stack(|| decode_failure::<MessagePack, serde_json::Value>(&nested_arrays(700)));
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location(), Location::new(1, 129));
@@ -72,10 +70,7 @@ fn msgpack_rejects_deep_arrays_on_a_small_stack() {
 
 #[test]
 fn msgpack_rejects_deep_enums_on_a_small_stack() {
-    let error = on_small_stack(|| {
-        <MessagePack as Decode<Expr>>::decode(&nested_negations(100_000))
-            .expect_err("100 000 levels is past the limit")
-    });
+    let error = on_small_stack(|| decode_failure::<MessagePack, Expr>(&nested_negations(100_000)));
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.location().is_some());
@@ -91,9 +86,7 @@ fn msgpack_reads_nesting_at_the_limit() {
     assert!(arrays.is_ok());
     assert!(negations.is_ok());
     assert_eq!(
-        <MessagePack as Decode<serde_json::Value>>::decode(&nested_arrays(129))
-            .expect_err("129 levels is past the limit")
-            .kind(),
+        decode_failure::<MessagePack, serde_json::Value>(&nested_arrays(129)).kind(),
         FormatErrorKind::Syntax
     );
 }
@@ -153,8 +146,7 @@ fn msgpack_reads_an_extension_at_the_depth_limit() {
 fn msgpack_locates_trailing_input_after_binary_by_byte() {
     let bytes = [0x81, 0xa1, b'v', 0xc4, 2, 0x0a, 0xbf, 3];
 
-    let error = <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes)
-        .expect_err("a byte follows the map");
+    let error = decode_failure::<MessagePack, serde::de::IgnoredAny>(&bytes);
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location(), Location::new(1, 8));
@@ -165,8 +157,7 @@ fn msgpack_locates_deep_nesting_after_a_line_feed_by_byte() {
     let mut bytes = vec![0x92, 0x0a];
     bytes.extend(nested_arrays(128));
 
-    let error = <MessagePack as Decode<serde_json::Value>>::decode(&bytes)
-        .expect_err("129 levels is past the limit");
+    let error = decode_failure::<MessagePack, serde_json::Value>(&bytes);
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location(), Location::new(1, 130));
