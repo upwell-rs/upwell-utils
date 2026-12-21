@@ -102,9 +102,9 @@ fn assert_refuses_what_it_cannot_hold<F: Edit>() {
     let infinite = set_error::<F>(JSON, "server.ratio", &Value::Float(f64::INFINITY));
 
     assert_eq!(not_a_map.kind(), FormatErrorKind::Data);
-    assert_eq!(not_a_map.path(), Some("hosts"));
+    assert_eq!(not_a_map.path(), Some("hosts.first"));
     assert_eq!(root.kind(), FormatErrorKind::Data);
-    assert_eq!(root.path(), Some(""));
+    assert_eq!(root.path(), Some("a"));
     assert_eq!(nan.path(), Some("ratio"));
     assert_eq!(infinite.path(), Some("server.ratio"));
     assert!(infinite.reason().is_some());
@@ -282,10 +282,9 @@ mod json5 {
     }
 
     #[test]
-    fn a_float_with_no_fraction_is_refused() {
-        let error = set_error::<Json5>(JSON5, "ratio", &Value::Float(2.0));
+    fn a_float_with_no_fraction_is_written_as_a_float() {
+        let written = sets::<Json5>(JSON5, &[("ratio", Value::Float(2.0))]);
 
-        assert_eq!(error.kind(), FormatErrorKind::Data);
-        assert_eq!(error.path(), Some("ratio"));
+        assert!(written.contains("ratio: 2.0"), "{written}");
     }
 }

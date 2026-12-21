@@ -27,9 +27,15 @@ mod yaml;
 
 pub use document::{Document, Edit};
 pub use edits::Edits;
+#[cfg(any(feature = "json", feature = "json5", feature = "sonic-rs"))]
+pub use jsonc::JsonDocument;
 pub use rewrite::Rewrite;
 pub use set::EditSet;
+#[cfg(feature = "toml")]
+pub use toml::TomlDocument;
 pub use value::{Value, to_value};
+#[cfg(feature = "yaml")]
+pub use yaml::YamlDocument;
 
 /// The layout-keeping editors' parsers are dependencies of the `edit` feature, used only when
 /// their format's feature is on too.

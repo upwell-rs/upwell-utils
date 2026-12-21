@@ -18,6 +18,7 @@ pub(crate) use serializer::to_value_at;
 /// and `i128` that holds it) and deserializes from any self-describing format. A map keeps its
 /// keys in order; a repeated key keeps its first position and its last value.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     /// A null, unit or `None`.
     Null,

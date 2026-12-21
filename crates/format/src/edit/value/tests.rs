@@ -157,3 +157,22 @@ fn a_value_round_trips_through_json() {
     assert_eq!(read, value);
     assert_eq!(to_value(&value).expect("a value converts"), value);
 }
+
+struct ValueWithoutKey;
+
+impl Serialize for ValueWithoutKey {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(1))?;
+
+        map.serialize_value(&1)?;
+        map.end()
+    }
+}
+
+#[test]
+fn a_map_value_without_a_key_is_refused() {
+    let error = to_value(&ValueWithoutKey).expect_err("a value with no key is refused");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data);
+    assert_eq!(error.reason(), Some("a map value has no key before it"));
+}

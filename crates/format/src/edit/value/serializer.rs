@@ -14,6 +14,9 @@ const VALUE: FormatId = FormatId::new("value");
 /// The reason for an integer past `i128`.
 const INT_TOO_LARGE: &str = "an integer does not fit in an i128";
 
+/// The reason for a map value that comes without a key before it.
+const NO_KEY: &str = "a map value has no key before it";
+
 /// The reason for a failure the value's own `Serialize` impl reported. Its message is dropped,
 /// since it may quote the value.
 const CUSTOM: &str = "the value's Serialize impl failed";
@@ -365,7 +368,7 @@ impl ser::SerializeMap for MapWriter {
     }
 
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        let key = self.key.take().unwrap_or_default();
+        let key = self.key.take().ok_or(Fault::new(NO_KEY))?;
 
         self.field(key, value)
     }

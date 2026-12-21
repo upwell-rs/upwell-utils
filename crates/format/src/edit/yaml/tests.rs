@@ -236,3 +236,15 @@ fn invalid_text_is_a_syntax_error_that_never_quotes_the_text() {
     assert!(std::error::Error::source(&error).is_none());
     assert!(!error.to_string().contains("secret-token"));
 }
+
+#[test]
+fn a_comment_or_directive_outside_the_document_is_kept() {
+    let set = |text| edited(text, vec![Op::Set("b", Value::Int(2))]);
+
+    assert_eq!(set("# Config\n---\na: 1\n"), "# Config\n---\na: 1\nb: 2\n");
+    assert_eq!(set("# hi\n"), "# hi\nb: 2\n");
+    assert_eq!(
+        set("%YAML 1.2\n---\na: 1\n"),
+        "%YAML 1.2\n---\na: 1\nb: 2\n"
+    );
+}

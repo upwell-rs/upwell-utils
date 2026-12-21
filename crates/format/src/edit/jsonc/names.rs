@@ -2,6 +2,8 @@
 
 use jsonc_parser::cst::{CstObject, CstObjectProp, ObjectPropName};
 
+use super::Keys;
+
 /// How an object writes its keys, taken from its first key. JSON always quotes them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NameStyle {
@@ -14,12 +16,12 @@ pub(super) enum NameStyle {
 }
 
 impl NameStyle {
-    /// The style of `object`'s first key, `Double` outside JSON5 or for an empty object.
-    pub(super) fn of(object: &CstObject, json5: bool) -> Self {
+    /// The style of `object`'s first key, `Double` for always-quoted keys or for an empty object.
+    pub(super) fn of(object: &CstObject, keys: Keys) -> Self {
         let first = object.properties().first().and_then(CstObjectProp::name);
 
         match first {
-            Some(_) if !json5 => Self::Double,
+            Some(_) if matches!(keys, Keys::AlwaysQuoted) => Self::Double,
             Some(ObjectPropName::Word(_)) => Self::Bare,
             Some(ObjectPropName::String(name)) if name.raw_value().starts_with('\'') => {
                 Self::Single

@@ -7,8 +7,18 @@ use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 
 use self::names::NameStyle;
+
 use super::{Document, Edit, Value, check, tree};
 use crate::{Format, FormatError, FormatId, Limits, Location};
+
+/// How a dialect writes a new key.
+#[derive(Clone, Copy)]
+pub(super) enum Keys {
+    /// In double quotes, as JSON requires.
+    AlwaysQuoted,
+    /// In the style of its siblings' keys, as JSON5 allows.
+    LikeSiblings,
+}
 
 /// What one format of the JSON family writes. Every dialect reads the lenient syntax.
 struct Dialect {
@@ -16,9 +26,8 @@ struct Dialect {
     format: FormatId,
     /// What the format writes.
     limits: Limits,
-    /// Whether a new key is written in the style of its siblings' keys, as JSON5 allows. JSON
-    /// always quotes its keys.
-    json5: bool,
+    /// How a new key is written.
+    keys: Keys,
 }
 
 /// A JSON, sonic-rs JSON or JSON5 document open for editing, as each of those formats'
@@ -72,7 +81,7 @@ impl JsonDocument {
     /// Adds `key` with `value` as the last property of `object`, its keys to be written in the
     /// style of the object's first key.
     fn append(&mut self, object: &CstObject, key: &str, value: &Value) {
-        let style = NameStyle::of(object, self.dialect.json5);
+        let style = NameStyle::of(object, self.dialect.keys);
         let added = object.append(key, input(value));
 
         if style != NameStyle::Double {
@@ -110,7 +119,7 @@ impl Document for JsonDocument {
         };
         let mut object = self
             .root_object()
-            .ok_or_else(|| check::not_a_map(format, &path[..0]))?;
+            .ok_or_else(|| check::not_a_map(format, path))?;
 
         for (depth, segment) in parents.iter().enumerate() {
             let Some(property) = object.get(segment) else {
@@ -121,7 +130,7 @@ impl Document for JsonDocument {
 
             object = property
                 .object_value()
-                .ok_or_else(|| check::not_a_map(format, &path[..=depth]))?;
+                .ok_or_else(|| check::not_a_map(format, path))?;
         }
 
         match object.get(last) {
@@ -198,7 +207,7 @@ fn number(float: f64) -> String {
 static JSON: Dialect = Dialect {
     format: crate::Json::ID,
     limits: crate::Json::LIMITS,
-    json5: false,
+    keys: Keys::AlwaysQuoted,
 };
 
 /// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,
@@ -216,7 +225,7 @@ impl Edit for crate::Json {
 static SONIC: Dialect = Dialect {
     format: crate::SonicJson::ID,
     limits: crate::SonicJson::LIMITS,
-    json5: false,
+    keys: Keys::AlwaysQuoted,
 };
 
 /// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,
@@ -233,8 +242,8 @@ impl Edit for crate::SonicJson {
 #[cfg(feature = "json5")]
 static JSON5: Dialect = Dialect {
     format: crate::Json5::ID,
-    limits: crate::Json5::LIMITS,
-    json5: true,
+    limits: crate::Json5::LIMITS.with_integral_floats(true),
+    keys: Keys::LikeSiblings,
 };
 
 /// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,

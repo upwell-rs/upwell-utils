@@ -15,6 +15,9 @@ use crate::{Format, FormatError, Location, Yaml};
 /// The reason for a YAML text the editor cannot parse.
 const SYNTAX: &str = "the text is not valid YAML";
 
+/// The reason for a value the YAML writer cannot write.
+const UNWRITABLE: &str = "the YAML writer cannot write the value";
+
 /// The reason for a value the editor cannot read back after rendering it.
 const UNREADABLE: &str = "the YAML editor cannot read the rendered value";
 
@@ -40,6 +43,9 @@ const ANCHORED_VALUE: &str = "the value holds an anchor an alias may read";
 /// An edit never changes what an alias reads. A path that runs through an alias or a tagged
 /// node, or through or onto a node that holds an anchor, is a `Data` error instead.
 pub struct YamlDocument {
+    /// The whole file, with the comments and directives outside its document.
+    file: yaml_edit::YamlFile,
+    /// The file's single document, which shares the file's syntax tree.
     document: yaml_edit::Document,
 }
 
@@ -47,15 +53,10 @@ impl Edit for Yaml {
     type Document = YamlDocument;
 
     fn open(text: &str) -> Result<YamlDocument, FormatError> {
-        if text.trim().is_empty() {
-            return Ok(YamlDocument {
-                document: yaml_edit::Document::new_mapping(),
-            });
-        }
+        let file = yaml_edit::YamlFile::from_str(text).map_err(|error| syntax_error(&error))?;
+        let document = file.ensure_document();
 
-        let document = yaml_edit::Document::from_str(text).map_err(|error| syntax_error(&error))?;
-
-        Ok(YamlDocument { document })
+        Ok(YamlDocument { file, document })
     }
 }
 
@@ -154,13 +155,13 @@ impl Document for YamlDocument {
     }
 
     fn finish(self) -> Result<String, FormatError> {
-        Ok(self.document.to_string())
+        Ok(self.file.to_string())
     }
 }
 
 /// `value` rendered as YAML and read back as a node to insert.
 fn node(path: &[&str], value: &Value) -> Result<yaml_edit::Document, FormatError> {
-    let text = serde_yaml_ng::to_string(value).map_err(|_| shape(Yaml::ID, path, UNREADABLE))?;
+    let text = serde_yaml_ng::to_string(value).map_err(|_| shape(Yaml::ID, path, UNWRITABLE))?;
 
     yaml_edit::Document::from_str(&text).map_err(|_| shape(Yaml::ID, path, UNREADABLE))
 }
