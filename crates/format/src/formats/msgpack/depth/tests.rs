@@ -46,7 +46,7 @@ fn depth_returns_to_the_parent_after_a_finished_container() {
 
 #[test]
 fn depth_skips_payloads_that_look_like_arrays() {
-    let mut bytes = vec![0x94];
+    let mut bytes = vec![0x95];
     bytes.push(0xa5);
     bytes.extend_from_slice(&[0x91; 5]);
     bytes.extend_from_slice(&[0xc4, 0x03, 0x91, 0x91, 0x91]);
