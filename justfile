@@ -14,7 +14,7 @@ clippy:
 build:
     cargo build --workspace --all-targets --all-features --locked
 
-check: fmt-check clippy build deny
+check: fmt-check clippy build bench-build deny
     cargo check --workspace --all-targets --no-default-features --locked
     just docs
 
@@ -23,6 +23,14 @@ deny:
 
 docs:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+
+# Builds every bench without running it (CI does the same and never gates on timings).
+bench-build:
+    cargo bench --no-run --workspace --all-features --locked
+
+# Runs the upwell-format benches (Divan); see crates/format/benches/README.md.
+bench:
+    cargo bench -p upwell-format --all-features
 
 test: test-unit test-doc
 

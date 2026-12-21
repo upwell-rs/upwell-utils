@@ -63,5 +63,15 @@ toml_edit = { workspace = true, optional = true }
 yaml-edit = { workspace = true, optional = true }
 
 [dev-dependencies]
+divan = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+
+[[bench]]
+name = "formats"
+path = "benches/formats/main.rs"
+harness = false
+
+[[bench]]
+name = "negotiate"
+harness = false
