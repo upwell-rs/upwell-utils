@@ -10,30 +10,13 @@ mod splice;
 
 use super::read::read;
 use crate::Ron;
+use crate::edit::testing::{Op, segments};
 use crate::edit::tree::{remove as remove_node, set as set_node};
 use crate::edit::{Document, Edit, Value};
 
-/// One edit at a dotted path.
-enum Op<'a> {
-    Set(&'a str, Value),
-    Remove(&'a str),
-}
-
-fn str(raw: &str) -> Value {
-    Value::Str(raw.to_string())
-}
-
+/// An integer value.
 fn int(int: i128) -> Value {
     Value::Int(int)
-}
-
-fn table(entries: Vec<(&str, Value)>) -> Value {
-    Value::Map(
-        entries
-            .into_iter()
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
 }
 
 /// The tree `ron` reads from `text`, or an empty map for a text with no value.
@@ -50,13 +33,13 @@ fn edit(text: &str, ops: &[Op<'_>]) -> String {
     for op in ops {
         match op {
             Op::Set(path, value) => {
-                let segments: Vec<&str> = path.split('.').collect();
+                let segments = segments(path);
 
                 document.set(&segments, value).expect("the value is set");
                 set_node(&mut expected, &segments, value.clone()).expect("a map path");
             }
             Op::Remove(path) => {
-                let segments: Vec<&str> = path.split('.').collect();
+                let segments = segments(path);
                 let removed = document.remove(&segments).expect("the key is removed");
 
                 assert_eq!(removed, remove_node(&mut expected, &segments), "{path}");

@@ -2,8 +2,9 @@
 //! maps, `Some`, one line or many, trailing commas or not, comments), edited at random paths.
 //! Every edit must read back as the file's tree with the edit applied, which `edit` checks.
 
-use super::{Op, edit, int, str, table, tree};
+use super::{edit, int, tree};
 use crate::edit::Value;
+use crate::edit::testing::{Op, map, string};
 
 /// A small, seeded xorshift generator, so a failure replays.
 struct Rng(u64);
@@ -36,9 +37,9 @@ const TEXTS: &[&str] = &["app", "a ) // not a comment", "(x: 1)", "/* no */", "i
 fn value(rng: &mut Rng, depth: usize) -> Value {
     match rng.below(if depth < 3 { 6 } else { 4 }) {
         0 => int(i128::from(rng.next() % 1000)),
-        1 => str(rng.pick(TEXTS)),
+        1 => string(rng.pick(TEXTS)),
         2 => Value::Bool(rng.chance(2)),
-        3 => Value::Seq(vec![int(1), str(rng.pick(TEXTS))]),
+        3 => Value::Seq(vec![int(1), string(rng.pick(TEXTS))]),
         _ => random_table(rng, depth + 1),
     }
 }
@@ -57,7 +58,7 @@ fn random_table(rng: &mut Rng, depth: usize) -> Value {
         }
     }
 
-    table(entries)
+    map(entries)
 }
 
 /// `value` as RON text in random styles, at `depth` levels of indentation.

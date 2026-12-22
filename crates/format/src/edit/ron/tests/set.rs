@@ -1,8 +1,9 @@
 //! Setting values: replacing one in place, and adding keys in their siblings' style.
 
-use super::{Op, edit, int, set, str, table};
+use super::{edit, int, set};
 use crate::edit::Value;
 use crate::edit::check::NOT_A_MAP;
+use crate::edit::testing::{Op, map, string};
 use crate::edit::{Document, Edit};
 use crate::{FormatError, FormatErrorKind, Ron};
 
@@ -33,7 +34,7 @@ fn setting_a_field_changes_only_its_value() {
 
 #[test]
 fn setting_a_field_beside_comments_keeps_them() {
-    let written = set(FILE, "name", str("web"));
+    let written = set(FILE, "name", string("web"));
 
     assert_eq!(written, FILE.replace("\"app (main)\"", "\"web\""));
 }
@@ -103,7 +104,7 @@ fn a_new_entry_on_one_line_stays_on_it() {
 
 #[test]
 fn a_new_table_is_written_as_a_map_at_its_entrys_indentation() {
-    let written = set(FILE, "server.logging.level", str("debug"));
+    let written = set(FILE, "server.logging.level", string("debug"));
 
     assert_eq!(
         written,
@@ -116,7 +117,7 @@ fn a_new_table_is_written_as_a_map_at_its_entrys_indentation() {
 
 #[test]
 fn a_replaced_table_is_indented_like_the_value_it_replaces() {
-    let written = set(FILE, "server", table(vec![("port", int(1))]));
+    let written = set(FILE, "server", map(vec![("port", int(1))]));
 
     assert_eq!(
         written,
@@ -144,7 +145,7 @@ fn raw_identifiers_and_raw_strings_are_read_as_ron_reads_them() {
     let text = "(\n    r#type: r#\"a \"(quoted\"#,\n    r#my-key: 'c',\n)\n";
 
     assert_eq!(
-        set(text, "type", str("b")),
+        set(text, "type", string("b")),
         "(\n    r#type: \"b\",\n    r#my-key: 'c',\n)\n"
     );
     assert_eq!(
@@ -193,7 +194,7 @@ fn a_path_sees_through_some() {
         set(
             "#![enable(unwrap_variant_newtypes)]\n(server: Some(port: 1))",
             "server.host",
-            str("h")
+            string("h")
         ),
         "#![enable(unwrap_variant_newtypes)]\n(server: Some(port: 1, host: \"h\"))"
     );
@@ -236,7 +237,7 @@ fn crlf_lines_stay_crlf() {
     let text = "(\r\n    a: 1,\r\n)\r\n";
 
     assert_eq!(
-        set(text, "b", table(vec![("c", int(2))])),
+        set(text, "b", map(vec![("c", int(2))])),
         "(\r\n    a: 1,\r\n    b: {\r\n        \"c\": 2,\r\n    },\r\n)\r\n"
     );
 }

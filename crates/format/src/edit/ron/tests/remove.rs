@@ -1,7 +1,8 @@
 //! Removing keys: the entry goes with its separator, and so do the lines it leaves empty.
 
-use super::{Op, edit, remove};
+use super::{edit, remove};
 use crate::Ron;
+use crate::edit::testing::Op;
 use crate::edit::{Document, Edit};
 
 const LINES: &str = "(\n    a: 1,\n    b: 2,\n    c: 3,\n)\n";
