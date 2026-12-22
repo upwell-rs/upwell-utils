@@ -121,12 +121,13 @@ pub(super) fn write<'v>(
             table_like(walk, like, &table, value, entries)?
         }
         (Shape::Seq(items), Value::Seq(values)) => {
-            let item = alike(walk, items).map(|(item, _)| item);
-
-            Some(seq(walk, value, values, ("[", "]"), |_| Form {
-                like: item,
+            let item = alike(walk, items.iter().copied()).map(|(item, _)| item);
+            let form = |at: usize| Form {
+                like: items.get(at).copied().or(item),
                 ..form
-            })?)
+            };
+
+            Some(seq(walk, value, values, ("[", "]"), form)?)
         }
         (Shape::Tuple(name, items), Value::Seq(values)) if items.len() == values.len() => {
             let open = format!("{}(", name.unwrap_or_default());

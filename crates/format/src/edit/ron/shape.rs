@@ -92,7 +92,9 @@ fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
             Shape::Table(table) if table.style == Style::Struct => Base::Struct,
             Shape::Table(_) => Base::Map,
             Shape::Seq(_) => Base::Seq,
-            Shape::Tuple(name, _) => Base::Tuple(name),
+            Shape::Tuple(name, _) => {
+                Base::Tuple(name.map(|name| name.strip_prefix("r#").unwrap_or(name)))
+            }
             Shape::Other => Base::Other,
         };
 
