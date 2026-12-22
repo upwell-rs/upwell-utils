@@ -3,8 +3,8 @@
 use serde::Serialize;
 use serde::ser;
 
-use super::key::KeySerializer;
-use super::{Value, insert};
+use super::Value;
+use super::writers::{MapWriter, SeqWriter, tagged};
 use crate::edit::check::Fault;
 use crate::{FormatError, FormatId};
 
@@ -13,9 +13,6 @@ const VALUE: FormatId = FormatId::new("value");
 
 /// The reason for an integer past `i128`.
 const INT_TOO_LARGE: &str = "an integer does not fit in an i128";
-
-/// The reason for a map value that comes without a key before it.
-const NO_KEY: &str = "a map value has no key before it";
 
 /// The reason for a failure the value's own `Serialize` impl reported. Its message is dropped,
 /// since it may quote the value.
@@ -57,36 +54,7 @@ impl ser::Error for Fault {
 }
 
 /// The serializer into a [`Value`].
-struct ValueSerializer;
-
-/// A sequence being written, wrapped in a one-entry map under `variant` for a tuple variant.
-struct SeqWriter {
-    variant: Option<&'static str>,
-    items: Vec<Value>,
-}
-
-/// A map being written, wrapped in a one-entry map under `variant` for a struct variant.
-struct MapWriter {
-    variant: Option<&'static str>,
-    entries: Vec<(String, Value)>,
-    key: Option<String>,
-}
-
-/// `value` under `variant`, as an externally tagged enum writes it.
-fn tagged(variant: Option<&'static str>, value: Value) -> Value {
-    match variant {
-        Some(variant) => Value::Map(vec![(variant.to_string(), value)]),
-        None => value,
-    }
-}
-
-/// `fault`, reached through `variant` when the value is an enum variant's content.
-fn under_variant(variant: Option<&'static str>, fault: Fault) -> Fault {
-    match variant {
-        Some(variant) => fault.under_key(variant),
-        None => fault,
-    }
-}
+pub(super) struct ValueSerializer;
 
 impl ser::Serializer for ValueSerializer {
     type Ok = Value;
@@ -218,10 +186,7 @@ impl ser::Serializer for ValueSerializer {
     }
 
     fn serialize_seq(self, len: Option<usize>) -> Result<SeqWriter, Fault> {
-        Ok(SeqWriter {
-            variant: None,
-            items: Vec::with_capacity(len.unwrap_or(0)),
-        })
+        Ok(SeqWriter::new(None, len.unwrap_or(0)))
     }
 
     fn serialize_tuple(self, len: usize) -> Result<SeqWriter, Fault> {
@@ -239,18 +204,11 @@ impl ser::Serializer for ValueSerializer {
         variant: &'static str,
         len: usize,
     ) -> Result<SeqWriter, Fault> {
-        Ok(SeqWriter {
-            variant: Some(variant),
-            items: Vec::with_capacity(len),
-        })
+        Ok(SeqWriter::new(Some(variant), len))
     }
 
     fn serialize_map(self, len: Option<usize>) -> Result<MapWriter, Fault> {
-        Ok(MapWriter {
-            variant: None,
-            entries: Vec::with_capacity(len.unwrap_or(0)),
-            key: None,
-        })
+        Ok(MapWriter::new(None, len.unwrap_or(0)))
     }
 
     fn serialize_struct(self, _name: &'static str, len: usize) -> Result<MapWriter, Fault> {
@@ -264,150 +222,6 @@ impl ser::Serializer for ValueSerializer {
         variant: &'static str,
         len: usize,
     ) -> Result<MapWriter, Fault> {
-        Ok(MapWriter {
-            variant: Some(variant),
-            entries: Vec::with_capacity(len),
-            key: None,
-        })
-    }
-}
-
-impl SeqWriter {
-    fn push<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        let index = self.items.len();
-        let value = value
-            .serialize(ValueSerializer)
-            .map_err(|fault| under_variant(self.variant, fault.under_index(index)))?;
-
-        self.items.push(value);
-
-        Ok(())
-    }
-
-    fn finish(self) -> Value {
-        tagged(self.variant, Value::Seq(self.items))
-    }
-}
-
-impl ser::SerializeSeq for SeqWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        self.push(value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl ser::SerializeTuple for SeqWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_element<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        self.push(value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl ser::SerializeTupleStruct for SeqWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        self.push(value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl ser::SerializeTupleVariant for SeqWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_field<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        self.push(value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl MapWriter {
-    fn field<T: Serialize + ?Sized>(&mut self, key: String, value: &T) -> Result<(), Fault> {
-        let value = value
-            .serialize(ValueSerializer)
-            .map_err(|fault| under_variant(self.variant, fault.under_key(&key)))?;
-
-        insert(&mut self.entries, key, value);
-
-        Ok(())
-    }
-
-    fn finish(self) -> Value {
-        tagged(self.variant, Value::Map(self.entries))
-    }
-}
-
-impl ser::SerializeMap for MapWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Fault> {
-        self.key = Some(key.serialize(KeySerializer)?);
-
-        Ok(())
-    }
-
-    fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Fault> {
-        let key = self.key.take().ok_or(Fault::new(NO_KEY))?;
-
-        self.field(key, value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl ser::SerializeStruct for MapWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_field<T: Serialize + ?Sized>(
-        &mut self,
-        key: &'static str,
-        value: &T,
-    ) -> Result<(), Fault> {
-        self.field(key.to_string(), value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
-    }
-}
-
-impl ser::SerializeStructVariant for MapWriter {
-    type Ok = Value;
-    type Error = Fault;
-
-    fn serialize_field<T: Serialize + ?Sized>(
-        &mut self,
-        key: &'static str,
-        value: &T,
-    ) -> Result<(), Fault> {
-        self.field(key.to_string(), value)
-    }
-
-    fn end(self) -> Result<Value, Fault> {
-        Ok(self.finish())
+        Ok(MapWriter::new(Some(variant), len))
     }
 }

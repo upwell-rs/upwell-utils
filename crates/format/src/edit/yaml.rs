@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use yaml_edit::{Mapping, MappingEntry, SyntaxKind, YamlError, YamlNode};
 
-use super::check::{check_at, not_a_map, root_replaced, shape};
+use super::check::{not_a_map, shape, split_checked, split_key};
 use super::tree::nest;
 use super::{Document, Edit, Value};
 use crate::{Format, FormatError, Location, Yaml};
@@ -112,11 +112,7 @@ enum Walk {
 
 impl Document for YamlDocument {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
-        check_at(Yaml::ID, Yaml::LIMITS, path, value)?;
-
-        let Some(last) = path.last() else {
-            return Err(root_replaced(Yaml::ID));
-        };
+        let (last, _) = split_checked(Yaml::ID, Yaml::LIMITS, path, value)?;
 
         match self.parent(path)? {
             Walk::Found(mapping) => {
@@ -147,9 +143,7 @@ impl Document for YamlDocument {
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        let Some(last) = path.last() else {
-            return Err(root_replaced(Yaml::ID));
-        };
+        let (last, _) = split_key(Yaml::ID, path)?;
         let Walk::Found(mapping) = self.parent(path)? else {
             return Ok(false);
         };

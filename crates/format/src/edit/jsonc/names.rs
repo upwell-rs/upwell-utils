@@ -2,7 +2,7 @@
 
 use jsonc_parser::cst::{CstObject, CstObjectProp, ObjectPropName};
 
-use super::Keys;
+use super::dialect::Keys;
 
 /// How an object writes its keys, taken from its first key. JSON always quotes them.
 #[derive(Clone, Copy, PartialEq, Eq)]

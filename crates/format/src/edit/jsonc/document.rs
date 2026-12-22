@@ -1,34 +1,13 @@
-//! `JsonDocument`: the editor of the JSON family (`Json`, `SonicJson` and `Json5`), through
-//! `jsonc-parser`, which keeps comments and layout.
-
-mod names;
+//! The JSON family's document: opened through a dialect, edited through the syntax tree.
 
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 
-use self::names::NameStyle;
-
-use super::{Document, Edit, Value, check, tree};
-use crate::{Format, FormatError, FormatId, Limits, Location};
-
-/// How a dialect writes a new key.
-#[derive(Clone, Copy)]
-pub(super) enum Keys {
-    /// In double quotes, as JSON requires.
-    AlwaysQuoted,
-    /// In the style of its siblings' keys, as JSON5 allows.
-    LikeSiblings,
-}
-
-/// What one format of the JSON family writes. Every dialect reads the lenient syntax.
-struct Dialect {
-    /// The format, for errors.
-    format: FormatId,
-    /// What the format writes.
-    limits: Limits,
-    /// How a new key is written.
-    keys: Keys,
-}
+use super::dialect::Dialect;
+use super::names::NameStyle;
+use crate::edit::check::{not_a_map, split_checked, split_key};
+use crate::edit::{Document, Value, tree};
+use crate::{FormatError, Location};
 
 /// A JSON, sonic-rs JSON or JSON5 document open for editing, as each of those formats'
 /// [`Edit`] opens it.
@@ -54,7 +33,7 @@ pub struct JsonDocument {
 
 impl JsonDocument {
     /// Parses `text` with the lenient options. An empty text is a new, empty document.
-    fn open(text: &str, dialect: &'static Dialect) -> Result<Self, FormatError> {
+    pub(super) fn open(text: &str, dialect: &'static Dialect) -> Result<Self, FormatError> {
         let root = CstRootNode::parse(text, &options()).map_err(|error| {
             let location = Location::of_offset(text.as_bytes(), error.range().start);
 
@@ -111,15 +90,8 @@ fn input(value: &Value) -> CstInputValue {
 impl Document for JsonDocument {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
         let format = self.dialect.format;
-
-        check::check_at(format, self.dialect.limits, path, value)?;
-
-        let Some((last, parents)) = path.split_last() else {
-            return Err(check::root_replaced(format));
-        };
-        let mut object = self
-            .root_object()
-            .ok_or_else(|| check::not_a_map(format, path))?;
+        let (last, parents) = split_checked(format, self.dialect.limits, path, value)?;
+        let mut object = self.root_object().ok_or_else(|| not_a_map(format, path))?;
 
         for (depth, segment) in parents.iter().enumerate() {
             let Some(property) = object.get(segment) else {
@@ -130,7 +102,7 @@ impl Document for JsonDocument {
 
             object = property
                 .object_value()
-                .ok_or_else(|| check::not_a_map(format, path))?;
+                .ok_or_else(|| not_a_map(format, path))?;
         }
 
         match object.get(last) {
@@ -142,9 +114,7 @@ impl Document for JsonDocument {
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        let Some((last, parents)) = path.split_last() else {
-            return Err(check::root_replaced(self.dialect.format));
-        };
+        let (last, parents) = split_key(self.dialect.format, path)?;
         let Some(mut object) = self.root.object_value() else {
             return Ok(false);
         };
@@ -202,60 +172,3 @@ fn number(float: f64) -> String {
 
     format!("{float:?}")
 }
-
-#[cfg(feature = "json")]
-static JSON: Dialect = Dialect {
-    format: crate::Json::ID,
-    limits: crate::Json::LIMITS,
-    keys: Keys::AlwaysQuoted,
-};
-
-/// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,
-/// and writing strict JSON.
-#[cfg(feature = "json")]
-impl Edit for crate::Json {
-    type Document = JsonDocument;
-
-    fn open(text: &str) -> Result<Self::Document, FormatError> {
-        JsonDocument::open(text, &JSON)
-    }
-}
-
-#[cfg(feature = "sonic-rs")]
-static SONIC: Dialect = Dialect {
-    format: crate::SonicJson::ID,
-    limits: crate::SonicJson::LIMITS,
-    keys: Keys::AlwaysQuoted,
-};
-
-/// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,
-/// and writing strict JSON.
-#[cfg(feature = "sonic-rs")]
-impl Edit for crate::SonicJson {
-    type Document = JsonDocument;
-
-    fn open(text: &str) -> Result<Self::Document, FormatError> {
-        JsonDocument::open(text, &SONIC)
-    }
-}
-
-#[cfg(feature = "json5")]
-static JSON5: Dialect = Dialect {
-    format: crate::Json5::ID,
-    limits: crate::Json5::LIMITS.with_integral_floats(true),
-    keys: Keys::LikeSiblings,
-};
-
-/// Edits the document in place with `jsonc-parser`, keeping its comments, key order and layout,
-/// and writing JSON5.
-#[cfg(feature = "json5")]
-impl Edit for crate::Json5 {
-    type Document = JsonDocument;
-
-    fn open(text: &str) -> Result<Self::Document, FormatError> {
-        JsonDocument::open(text, &JSON5)
-    }
-}
-
-#[cfg(test)]
-mod tests;
