@@ -66,7 +66,8 @@ impl Edit for Ron {
 /// `Some(Fast)`, say), or all bare unit variants in a struct. Otherwise it is written as `ron`
 /// writes it pretty-printed, with a null as `None`, except that a table in a struct is an
 /// anonymous struct, `(field: …)`, as are the tables inside it; a table with a key no field can
-/// have, even raw, is a map. A new document's table is a map.
+/// have, even raw, is a map. A new document's table is a struct, the config's root, unless it has
+/// such a key.
 ///
 /// A map set onto an existing table replaces the table's text; it is not merged key by key.
 ///
@@ -250,11 +251,10 @@ impl Walk<'_> {
         })
     }
 
-    /// Whether the document already holds `value` at the path.
-    pub(super) fn holds(&self, value: &Value) -> bool {
-        read(self.layout.text)
-            .ok()
-            .is_some_and(|document| holds(&document, self.path, value))
+    /// The document as read: the tree edits are checked against, or `None` when the text does
+    /// not read as one.
+    pub(super) fn tree(&self) -> Option<Value> {
+        read(self.layout.text).ok()
     }
 }
 

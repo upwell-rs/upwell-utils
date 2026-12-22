@@ -9,10 +9,10 @@
 //! of items like the old ones. Siblings count when they are all written alike: all `Some(Fast)`,
 //! say, makes a new string `Some(Slow)`.
 //!
-//! A new value the file shows nothing of is written as `ron` writes it, except in a struct: a
-//! table there is an anonymous struct, `(field: …)`, which reads as any named struct, and so are
-//! the tables inside it, the items of its lists included. A table with a key no field can have
-//! (not even raw, `r#a-b`) is a map, the only form that holds it.
+//! A new value the file shows nothing of is written as `ron` writes it, except in a struct or
+//! as the document's root: a table there is an anonymous struct, `(field: …)`, which reads as
+//! any named struct, and so are the tables inside it, the items of its lists included. A table
+//! with a key no field can have (not even raw, `r#a-b`) is a map, the only form that holds it.
 
 use std::borrow::Cow;
 
@@ -33,9 +33,9 @@ pub(super) const INDENT: &str = "    ";
 /// What holds a value the file shows nothing of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Place {
-    /// A struct, whose tables are structs.
+    /// A struct or the document, whose tables are structs.
     Struct,
-    /// A map, a list or the document, whose tables are maps.
+    /// A map or a list, whose tables are maps.
     Other,
 }
 

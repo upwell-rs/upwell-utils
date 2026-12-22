@@ -303,3 +303,74 @@ struct Named {
     value: u8,
     name: String,
 }
+
+/// A config with a name and a list of servers.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Servers {
+    name: String,
+    servers: Vec<Host>,
+}
+
+/// A server of [`Servers`].
+#[derive(Debug, PartialEq, Deserialize)]
+struct Host {
+    host: String,
+}
+
+#[test]
+fn a_new_document_is_a_struct_its_config_reads() {
+    let expected = Server {
+        tls: Tls { on: true },
+    };
+
+    assert_eq!(
+        set_typed("", "tls.on", Value::Bool(true), &expected),
+        "(\n    tls: (\n        on: true,\n    ),\n)\n"
+    );
+}
+
+#[test]
+fn a_map_set_over_a_map_writes_a_new_key_like_the_other_values() {
+    let value = map(vec![("a", slow()), ("c", string("Off"))]);
+    let expected = Field {
+        value: BTreeMap::from([("a".to_string(), Mode::Slow), ("c".to_string(), Mode::Off)]),
+    };
+
+    assert_eq!(
+        set_typed("(value: {\"a\": Fast})", "value", value, &expected),
+        "(value: {\n    \"a\": Slow,\n    \"c\": Off,\n})"
+    );
+}
+
+#[test]
+fn a_map_set_over_a_map_of_unit_variant_keys_writes_its_keys_bare() {
+    let expected = Field {
+        value: BTreeMap::from([(Mode::Slow, 2_u8)]),
+    };
+
+    assert_eq!(
+        set_typed(
+            "(value: {Fast: 1})",
+            "value",
+            map(vec![("Slow", int(2))]),
+            &expected
+        ),
+        "(value: {\n    Slow: 2,\n})"
+    );
+}
+
+#[test]
+fn a_new_table_in_a_struct_writes_the_tables_in_its_lists_as_structs() {
+    let servers = Value::Seq(vec![map(vec![("host", string("x"))])]);
+    let expected = Servers {
+        name: "a".to_string(),
+        servers: vec![Host {
+            host: "x".to_string(),
+        }],
+    };
+
+    assert_eq!(
+        set_typed("(name: \"a\")", "servers", servers, &expected),
+        "(name: \"a\", servers: [\n    (\n        host: \"x\",\n    ),\n])"
+    );
+}

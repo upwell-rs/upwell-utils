@@ -36,7 +36,7 @@ pub(super) fn lacks(document: &Value, path: &[&str]) -> bool {
 }
 
 /// The node at `path` of `document`, found through maps.
-fn find<'d>(document: &'d Value, path: &[&str]) -> Option<&'d Value> {
+pub(super) fn find<'d>(document: &'d Value, path: &[&str]) -> Option<&'d Value> {
     path.iter()
         .try_fold(document, |current, segment| match current {
             Value::Map(entries) => entries
@@ -49,7 +49,7 @@ fn find<'d>(document: &'d Value, path: &[&str]) -> Option<&'d Value> {
 
 /// Whether `left` and `right` are the same value: floats are the same by bits, so the sign of
 /// zero counts, and NaN is equal to NaN.
-fn same(left: &Value, right: &Value) -> bool {
+pub(super) fn same(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Float(left), Value::Float(right)) => same_float(*left, *right),
         (Value::Seq(left), Value::Seq(right)) => {

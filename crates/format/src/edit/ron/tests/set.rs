@@ -201,14 +201,23 @@ fn a_path_sees_through_some() {
 }
 
 #[test]
-fn an_empty_document_gains_a_map() {
-    let nested = "{\n    \"a\": {\n        \"b\": 1,\n    },\n}\n";
+fn an_empty_document_gains_a_struct() {
+    let nested = "(\n    a: (\n        b: 1,\n    ),\n)\n";
 
     assert_eq!(set("", "a.b", int(1)), nested);
     assert_eq!(set(" \n", "a.b", int(1)), format!(" \n{nested}"));
     assert_eq!(
         set("// settings\n#![enable(implicit_some)]", "a.b", int(1)),
         format!("// settings\n#![enable(implicit_some)]\n{nested}")
+    );
+}
+
+#[test]
+fn an_empty_document_gains_a_map_for_a_key_no_field_can_have() {
+    assert_eq!(set("", "a b", int(1)), "{\n    \"a b\": 1,\n}\n");
+    assert_eq!(
+        set("", "a.b c", int(1)),
+        "(\n    a: {\n        \"b c\": 1,\n    },\n)\n"
     );
 }
 

@@ -73,7 +73,8 @@ pub(super) fn plan<'v>(
 }
 
 /// The document's first value, after whatever comments and attributes the text already holds,
-/// and what it reads back as. Nothing in the file shows its form, so a table is a map.
+/// and what it reads back as. Nothing in the file shows its form, so its table is a struct, the
+/// config's root, unless it has a key no field can have.
 fn create(walk: &Walk<'_>, value: &Value) -> Result<(Splices, Cow<'static, Value>), FormatError> {
     let text = walk.layout.text;
     let newline = walk.layout.newline();
@@ -82,7 +83,7 @@ fn create(walk: &Walk<'_>, value: &Value) -> Result<(Splices, Cow<'static, Value
     } else {
         newline
     };
-    let written = walk.write(value, Form::fresh(Place::Other), "")?;
+    let written = walk.write(value, Form::fresh(Place::Struct), "")?;
     let mut splices = Splices::default();
 
     splices.insert(text.len(), format!("{separator}{}{newline}", written.text));

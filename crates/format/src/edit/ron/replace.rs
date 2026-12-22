@@ -7,6 +7,7 @@ use std::ops::Range;
 use super::document::Walk;
 use super::form::{Form, Place};
 use super::locate::Value as Located;
+use super::read::{find, same};
 use super::shape::Shape;
 use crate::FormatError;
 use crate::edit::Value;
@@ -57,9 +58,45 @@ pub(super) fn replacement<'v>(
 
 /// Whether a value of `shape` at the walk's path already holds `value`.
 fn held(walk: &Walk<'_>, shape: &Shape<'_>, value: &Value) -> bool {
-    match (shape, value) {
-        (Shape::Variant(name), Value::Str(text)) => name == text,
-        (Shape::Variant(_) | Shape::Some(_), _) => false,
-        _ => walk.holds(value),
+    walk.tree().is_some_and(|document| {
+        find(&document, walk.path).is_some_and(|read| holds(walk, shape, read, value))
+    })
+}
+
+/// Whether a value of `shape`, which reads as `read`, holds `value`, all the way down: a unit
+/// variant holds the string of its name, `Some(…)` what it holds but never a null, a table the
+/// map of the same keys, in order, each held by its own entry, and a list the list of as many
+/// items, each held by its own item. Anything else holds what it reads as.
+fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> bool {
+    let within = |located: Located, read: &Value, value: &Value| {
+        holds(walk, &Shape::of(walk, located), read, value)
+    };
+
+    match (shape, read, value) {
+        (Shape::Some(_), _, Value::Null) => false,
+        (Shape::Some(inner), ..) => within(*inner, read, value),
+        (Shape::Variant(name), _, Value::Str(text)) => name == text,
+        (Shape::Variant(_), ..) => false,
+        (Shape::Table(table), Value::Map(reads), Value::Map(entries)) => {
+            reads.len() == entries.len()
+                && reads
+                    .iter()
+                    .zip(entries)
+                    .all(|((key, read), (name, value))| {
+                        key == name
+                            && table
+                                .entry(key)
+                                .is_some_and(|entry| within(entry.value, read, value))
+                    })
+        }
+        (Shape::Seq(items), Value::Seq(reads), Value::Seq(values)) => {
+            items.len() == reads.len()
+                && reads.len() == values.len()
+                && items
+                    .iter()
+                    .zip(reads.iter().zip(values))
+                    .all(|(item, (read, value))| within(*item, read, value))
+        }
+        _ => same(read, value),
     }
 }
