@@ -29,6 +29,18 @@ fn claims<S: FormatSet + ?Sized>(index: usize, key: Key<'_>) -> bool {
     }
 }
 
+/// The media types the member at `index` of set `S` is offered for in negotiation: all of them
+/// for a strict format, only the first for a lenient one.
+fn offered<S: FormatSet + ?Sized>(index: usize) -> &'static [&'static str] {
+    let media_types = S::media_types(index);
+
+    if S::lenient(index) {
+        media_types.get(..1).unwrap_or_default()
+    } else {
+        media_types
+    }
+}
+
 /// An ordered, statically known list of formats. An earlier format wins a key that a later one
 /// also claims.
 ///
@@ -78,11 +90,12 @@ pub trait FormatSet: 'static {
     /// or no format fits.
     ///
     /// Among formats with the same weight a strict one beats a lenient one, then the earlier one
-    /// wins. A missing header gives the first strict format. The free function `negotiate` says how the
-    /// header is read.
+    /// wins. A lenient format is offered only for the first of its media types: the others it
+    /// claims for reading only, so `application/json` never gets JSON5 output. A missing header
+    /// gives the first strict format. The free function `negotiate` says how the header is read.
     #[must_use]
     fn negotiate(accept: Option<&str>) -> Option<usize> {
-        negotiate_offers(accept, Self::LEN, Self::media_types, Self::lenient)
+        negotiate_offers(accept, Self::LEN, offered::<Self>, Self::lenient)
     }
 }
 

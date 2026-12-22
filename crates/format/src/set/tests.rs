@@ -235,6 +235,65 @@ fn a_lenient_json_is_read_by_extension_and_written_strictly() {
     assert_eq!(<(Loose, Json)>::negotiate(None), Some(1));
 }
 
+/// A lenient test format with its own media type first and a stricter one it only reads.
+struct Multi;
+
+impl Format for Multi {
+    const ID: FormatId = FormatId::new("multi");
+    const MEDIA_TYPES: &'static [&'static str] = &["application/multi", "application/json"];
+    const LENIENT: bool = true;
+}
+
+#[test]
+fn a_lenient_format_is_offered_only_for_its_first_media_type() {
+    assert_eq!(Multi::negotiate(Some("application/multi")), Some(0));
+    assert_eq!(Multi::negotiate(Some("application/json")), None);
+    assert_eq!(Multi::negotiate(Some("*/*")), Some(0));
+    assert_eq!(Multi::negotiate(None), Some(0));
+    assert_eq!(
+        <(Multi, Strict)>::negotiate(Some("application/json")),
+        Some(1)
+    );
+    assert_eq!(
+        Multi::find_reader(Key::MediaType("application/json")),
+        Some(0)
+    );
+    assert_eq!(
+        Multi::find_writer(Key::MediaType("application/json")),
+        Some(0)
+    );
+}
+
+#[cfg(feature = "json5")]
+#[test]
+fn json5_alone_declines_json_but_answers_its_own_type() {
+    use crate::Json5;
+
+    assert_eq!(Json5::negotiate(Some("application/json")), None);
+    assert_eq!(Json5::negotiate(Some("application/json5")), Some(0));
+    assert_eq!(Json5::negotiate(Some("*/*")), Some(0));
+    assert_eq!(Json5::negotiate(None), Some(0));
+}
+
+#[cfg(all(feature = "json", feature = "json5"))]
+#[test]
+fn json_still_answers_json_beside_json5() {
+    use crate::{Json, Json5};
+
+    assert_eq!(
+        <(Json5, Json)>::negotiate(Some("application/json")),
+        Some(1)
+    );
+    assert_eq!(
+        <(Json, Json5)>::negotiate(Some("application/json")),
+        Some(0)
+    );
+    assert_eq!(
+        <(Json, Json5)>::negotiate(Some("application/json5")),
+        Some(1)
+    );
+}
+
 #[test]
 fn an_out_of_range_error_names_the_first_format_of_the_set() {
     let errors = [

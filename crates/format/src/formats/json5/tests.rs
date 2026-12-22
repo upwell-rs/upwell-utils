@@ -270,3 +270,62 @@ fn json5_reads_non_finite_floats() {
     assert!(floats[0].is_nan());
     assert_eq!(floats[1..], [f64::INFINITY, f64::NEG_INFINITY]);
 }
+
+/// The line terminators JSON5 knows, each with a name for assertion messages.
+const TERMINATORS: [&str; 4] = ["\r", "\r\n", "\u{2028}", "\u{2029}"];
+
+fn location_of(input: &[u8]) -> (usize, usize) {
+    let location = decode_error(input)
+        .location()
+        .expect("the error has a location");
+
+    (location.line, location.column)
+}
+
+#[test]
+fn json5_end_of_input_counts_every_line_terminator() {
+    for terminator in TERMINATORS {
+        let input = format!("{{{terminator}\u{e9}");
+
+        assert_eq!(location_of(input.as_bytes()), (2, 2), "{terminator:?}");
+    }
+
+    assert_eq!(location_of(b"{\r"), (2, 1));
+}
+
+#[test]
+fn json5_invalid_utf8_counts_every_line_terminator() {
+    for terminator in TERMINATORS {
+        let mut input = format!("{{{terminator}ab").into_bytes();
+        input.push(0xff);
+
+        assert_eq!(location_of(&input), (2, 3), "{terminator:?}");
+    }
+}
+
+#[test]
+fn json5_depth_error_counts_every_line_terminator() {
+    for terminator in TERMINATORS {
+        let input = format!(
+            "{{x: 1, y: 2,{terminator}extra: {}{}}}",
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+
+        assert_eq!(location_of(input.as_bytes()), (2, 135), "{terminator:?}");
+    }
+}
+
+#[test]
+fn json5_parse_and_end_of_input_errors_agree_on_the_line() {
+    for terminator in TERMINATORS {
+        let parse = format!("{{{terminator}x: @}}");
+        let end = format!("{{{terminator}x: 1,");
+
+        let (parse_line, _) = location_of(parse.as_bytes());
+        let (end_line, _) = location_of(end.as_bytes());
+
+        assert_eq!(parse_line, 2, "{terminator:?}");
+        assert_eq!(end_line, parse_line, "{terminator:?}");
+    }
+}

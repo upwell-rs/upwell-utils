@@ -163,7 +163,8 @@ assert_eq!(<Set as FormatSet>::find_writer(Key::Extension("cfg")), Some(0));
 
 `FormatSet::negotiate` picks the format to write for an `Accept` header: `q` weights count, `*/*`
 and `type/*` rank below an exact match, `q=0` excludes a type, and a strict format beats a lenient
-one of the same weight. The free `negotiate` does the same for any list of offers. A missing header
+one of the same weight. A lenient format is offered only for the first of its media types, so
+`application/json` is never answered with JSON5. The free `negotiate` does the same for any list of offers. A missing header
 picks the first offer for the free `negotiate` and the first strict format for
 `FormatSet::negotiate`, and `None` means nothing fits.
 

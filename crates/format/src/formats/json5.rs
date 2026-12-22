@@ -47,18 +47,13 @@ impl<T: Serialize + ?Sized> Encode<T> for Json5 {
 
 impl<T: DeserializeOwned> Decode<T> for Json5 {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        let text = std::str::from_utf8(bytes).map_err(|e| {
-            syntax_at(
-                Self::ID,
-                Some(Location::of_offset(bytes, e.valid_up_to())),
-                e,
-            )
-        })?;
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| syntax_at(Self::ID, Some(json5_location(&bytes[..e.valid_up_to()])), e))?;
 
         if let Some(offset) = depth::too_deep(bytes) {
             return Err(syntax_at(
                 Self::ID,
-                Some(Location::of_offset(bytes, offset)),
+                Some(json5_location(&bytes[..offset.min(bytes.len())])),
                 NestingTooDeep,
             )
             .with_reason(TOO_DEEP));
@@ -110,10 +105,46 @@ fn locate(bytes: &[u8], error: &json5::Error) -> Option<Location> {
                 | EofParsingValue
         )
     ) {
-        return Some(Location::of_offset(bytes, bytes.len()));
+        return Some(json5_location(bytes));
     }
 
     error
         .position()
         .and_then(|position| Location::new(position.line + 1, position.column + 1))
+}
+
+/// The location just past `prefix`, counting lines the way JSON5 does: LF, CR, CRLF as one
+/// break, U+2028 and U+2029 each end a line. The column counts characters, as
+/// [`Location::of_offset`] does.
+///
+/// `prefix` is the input up to the error, so it ends on a character boundary.
+fn json5_location(prefix: &[u8]) -> Location {
+    let mut line = 1;
+    let mut column = 1;
+    let mut index = 0;
+
+    while let Some(&byte) = prefix.get(index) {
+        let is_separator = matches!(
+            prefix.get(index..index + 3),
+            Some([0xE2, 0x80, 0xA8 | 0xA9])
+        );
+        let is_crlf = byte == b'\r' && prefix.get(index + 1) == Some(&b'\n');
+
+        if is_separator {
+            index += 2;
+        } else if is_crlf {
+            index += 1;
+        }
+
+        if is_separator || is_crlf || matches!(byte, b'\n' | b'\r') {
+            line += 1;
+            column = 1;
+        } else if byte & 0xC0 != 0x80 {
+            column += 1;
+        }
+
+        index += 1;
+    }
+
+    Location { line, column }
 }
