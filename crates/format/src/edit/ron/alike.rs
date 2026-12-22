@@ -4,7 +4,7 @@
 
 use super::document::Walk;
 use super::form::{Form, Place};
-use super::items::carries_name;
+use super::kin::Kin;
 use super::locate::{Style, Table, Value as Located};
 use super::shape::{Base, Shape, signature};
 
@@ -24,8 +24,8 @@ pub(super) fn alike<'a>(
 
 /// How a new value among `siblings` is written, held in `place`: like the first when they are
 /// all written alike all the way down; as an anonymous struct, `(x: 5)`, inside the same
-/// `Some(…)`s, with no sibling's fields copied, when they are all anonymous structs that differ
-/// in their fields and nothing inside them carries a name; and like nothing otherwise.
+/// `Some(…)`s, with each field like that field in the siblings that have it (see [`Kin`]), when
+/// they are all anonymous structs that differ in their fields; and like nothing otherwise.
 pub(super) fn siblings(
     walk: &Walk<'_>,
     siblings: impl IntoIterator<Item = Located>,
@@ -39,24 +39,24 @@ pub(super) fn siblings(
 
     match anonymous(walk, &siblings) {
         Some(somes) => Form {
-            somes,
+            kin: Some(Kin {
+                somes,
+                structs: siblings.into(),
+            }),
             ..Form::fresh(Place::Struct)
         },
         None => Form::fresh(place),
     }
 }
 
-/// How many `Some(…)`s all of `values` are inside, when they are anonymous structs under as many
-/// and nothing inside them carries a name.
+/// How many `Some(…)`s all of `values` are inside, when they are anonymous structs under as many.
 fn anonymous(walk: &Walk<'_>, values: &[Located]) -> Option<usize> {
     let (first, rest) = values.split_first()?;
     let (somes, base) = signature(walk, *first);
     let shared = (somes, Base::Struct(None));
 
-    (base == shared.1
-        && rest.iter().all(|value| signature(walk, *value) == shared)
-        && !values.iter().any(|value| carries_name(walk, *value)))
-    .then_some(somes)
+    (base == shared.1 && rest.iter().all(|value| signature(walk, *value) == shared))
+        .then_some(somes)
 }
 
 /// Whether every one of `values` is written like the first, all the way down.
@@ -112,7 +112,7 @@ fn tables(walk: &Walk<'_>, left: &Table, right: &Table) -> bool {
 }
 
 /// The shape of `value` under its `Some(…)`s.
-fn inside<'a>(walk: &Walk<'a>, value: Located) -> Shape<'a> {
+pub(super) fn inside<'a>(walk: &Walk<'a>, value: Located) -> Shape<'a> {
     let mut shape = Shape::of(walk, value);
 
     while let Shape::Some(inner) = shape {

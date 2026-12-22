@@ -7,6 +7,7 @@ mod document;
 mod form;
 mod items;
 mod key;
+mod kin;
 mod lex;
 mod locate;
 mod names;

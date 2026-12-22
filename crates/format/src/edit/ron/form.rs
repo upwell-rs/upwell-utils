@@ -20,6 +20,7 @@ use super::alike::{alike, siblings};
 use super::document::{UNWRITABLE, Walk};
 use super::items::likes;
 use super::key::{field, map_key};
+use super::kin::Kin;
 use super::locate::{Style, Table, Value as Located};
 use super::shape::{Base, Shape};
 use super::write::{char_literal, render, variant};
@@ -52,14 +53,14 @@ impl Place {
 }
 
 /// How a value is written.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Form {
     /// The document's value to write it like, when the file shows one.
     pub(super) like: Option<Located>,
     /// What holds it, for what the file shows nothing of.
     pub(super) place: Place,
-    /// How many `Some(…)` to wrap a value written like nothing in.
-    pub(super) somes: usize,
+    /// The anonymous structs a value written like nothing is written beside, when it is.
+    pub(super) kin: Option<Kin>,
 }
 
 impl Form {
@@ -68,7 +69,7 @@ impl Form {
         Self {
             like: None,
             place,
-            somes: 0,
+            kin: None,
         }
     }
 
@@ -116,9 +117,7 @@ pub(super) fn write<'v>(
     form: Form,
 ) -> Result<Written<'v>, FormatError> {
     let Some(like) = form.like else {
-        let written = fresh(walk, value, form.place)?;
-
-        return Ok((0..form.somes).fold(written, |written, _| wrapped(written)));
+        return unlike(walk, value, &form);
     };
     let null = matches!(value, Value::Null);
     let written = match (Shape::of(walk, like), value) {
@@ -149,7 +148,7 @@ pub(super) fn write<'v>(
             let form = |at: usize| {
                 likes
                     .get(at)
-                    .copied()
+                    .cloned()
                     .unwrap_or_else(|| Form::fresh(form.place))
             };
 
@@ -159,7 +158,7 @@ pub(super) fn write<'v>(
             let open = format!("{}(", name.unwrap_or_default());
             let form = |at: usize| Form {
                 like: items.get(at).copied(),
-                ..form
+                ..form.clone()
             };
 
             Some(seq(walk, value, values, (&open, ")"), form)?)
@@ -211,7 +210,8 @@ fn table_like<'v>(
         Place::Other,
     );
     let key = |name: &str| map_key(name, &keys).or_else(|| map_key(name, &[]));
-    let form = |name: &str| old(name).map_or(others, |old| Form::like(old, Place::Other));
+    let form =
+        |name: &str| old(name).map_or_else(|| others.clone(), |old| Form::like(old, Place::Other));
 
     entries_text(walk, value, entries, ("{", "}"), key, form)
 }
@@ -288,20 +288,49 @@ fn seq<'v>(
     })
 }
 
+/// `value` written like nothing in the file, in `form`: beside its kin, an anonymous struct
+/// whose fields are written like theirs, inside as many `Some(…)` as they are, unless it is a
+/// null, written `None`; otherwise as [`fresh`] writes it.
+fn unlike<'v>(walk: &Walk<'_>, value: &'v Value, form: &Form) -> Result<Written<'v>, FormatError> {
+    let Some(kin) = &form.kin else {
+        return fresh(walk, value, form.place);
+    };
+    let written = match value {
+        Value::Map(entries) if !entries.is_empty() => {
+            let field_form = |name: &str| kin.field(walk, name);
+
+            entries_text(walk, value, entries, ("(", ")"), field, field_form)?
+        }
+        _ => None,
+    };
+    let written = match written {
+        Some(written) => written,
+        None => fresh(walk, value, form.place)?,
+    };
+    let somes = if matches!(value, Value::Null) {
+        0
+    } else {
+        kin.somes
+    };
+
+    Ok((0..somes).fold(written, |written, _| wrapped(written)))
+}
+
 /// `value` written where the file shows nothing of it, held in `place`.
 fn fresh<'v>(walk: &Walk<'_>, value: &'v Value, place: Place) -> Result<Written<'v>, FormatError> {
     let inside = Form::fresh(place);
 
     match (place, value) {
         (Place::Struct, Value::Map(entries)) if !entries.is_empty() => {
-            let written = entries_text(walk, value, entries, ("(", ")"), field, |_| inside)?;
+            let form = |_: &str| inside.clone();
+            let written = entries_text(walk, value, entries, ("(", ")"), field, form)?;
 
             if let Some(written) = written {
                 return Ok(written);
             }
         }
         (Place::Struct, Value::Seq(items)) => {
-            return seq(walk, value, items, ("[", "]"), |_| inside);
+            return seq(walk, value, items, ("[", "]"), |_| inside.clone());
         }
         _ => {}
     }

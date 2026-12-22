@@ -5,6 +5,7 @@ mod forms;
 mod generated;
 mod held;
 mod keys;
+mod kin;
 mod lex;
 mod lists;
 mod named;

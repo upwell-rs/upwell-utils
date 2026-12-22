@@ -43,7 +43,7 @@ fn assert_refused(text: &str, items: &[(i128, i128)]) {
 }
 
 /// That setting `value` of `text` to `items` is refused, with the text unchanged.
-fn assert_value_refused(text: &str, items: &Value) {
+pub(super) fn assert_value_refused(text: &str, items: &Value) {
     let mut document = Ron::open(text).expect("the document opens");
     let error = document
         .set(&segments("value"), items)

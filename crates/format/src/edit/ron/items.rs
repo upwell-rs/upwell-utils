@@ -16,7 +16,8 @@ use crate::edit::Value;
 /// An old item among `items` that already holds the value gives its form, each old item once and
 /// in order; otherwise the old items give the form they share (see [`siblings`]). Otherwise the
 /// value is written like nothing, which is refused when that would drop a name an old item
-/// carries, such as a variant's.
+/// carries, such as a variant's; beside anonymous structs, when it would drop one a field of
+/// theirs carries (see [`Kin::certain`](super::kin::Kin::certain)).
 pub(super) fn likes(
     walk: &Walk<'_>,
     items: &[Located],
@@ -50,13 +51,16 @@ pub(super) fn likes(
             continue;
         }
 
-        let known = shared.like.is_some() || shared.somes > 0;
+        let certain = match &shared.kin {
+            Some(kin) => kin.certain(walk, value),
+            None => shared.like.is_some() || !items.iter().any(|item| carries_name(walk, *item)),
+        };
 
-        if !known && items.iter().any(|item| carries_name(walk, *item)) {
+        if !certain {
             return Err(walk.shape(AMBIGUOUS_ITEM));
         }
 
-        likes.push(shared);
+        likes.push(shared.clone());
     }
 
     Ok(likes)
