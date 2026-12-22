@@ -17,6 +17,7 @@
 use std::borrow::Cow;
 
 use super::document::{UNWRITABLE, Walk};
+use super::items::likes;
 use super::key::{field, map_key};
 use super::locate::{Style, Table, Value as Located};
 use super::shape::{Base, Shape, alike};
@@ -121,9 +122,9 @@ pub(super) fn write<'v>(
             table_like(walk, like, &table, value, entries)?
         }
         (Shape::Seq(items), Value::Seq(values)) => {
-            let item = alike(walk, items.iter().copied()).map(|(item, _)| item);
+            let likes = likes(walk, &items, values)?;
             let form = |at: usize| Form {
-                like: items.get(at).copied().or(item),
+                like: likes.get(at).copied().flatten(),
                 ..form
             };
 

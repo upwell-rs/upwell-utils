@@ -36,6 +36,10 @@ pub(super) const KEY_TYPE: &str = "the key cannot be written in the type of the 
 /// The reason for a value RON cannot write.
 pub(super) const UNWRITABLE: &str = "the RON writer cannot write the value";
 
+/// The reason for a list item that no old item says how to write.
+pub(super) const AMBIGUOUS_ITEM: &str =
+    "cannot tell which variant or type name to write for a list item";
+
 /// The reason for an edit whose text does not read as the edit.
 const UNVERIFIED: &str = "the edit cannot be written into the document";
 

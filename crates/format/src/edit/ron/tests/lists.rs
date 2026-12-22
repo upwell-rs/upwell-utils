@@ -1,0 +1,118 @@
+//! The items of a list are written like an old item only when that is certain: one that holds
+//! the new item, or the shared form of old items that are all alike. Otherwise the edit is
+//! refused when writing the item fresh would drop a variant or type name.
+
+use serde::Deserialize;
+
+use super::support::int;
+use super::typed::{Field, set_typed};
+use crate::edit::testing::{segments, string};
+use crate::edit::{Document, Edit, Value};
+use crate::{FormatErrorKind, Ron};
+
+/// An enum of two tuple variants.
+#[derive(Debug, PartialEq, Deserialize)]
+enum AB {
+    A(u8, u8),
+    B(u8, u8),
+}
+
+/// The reason a list item no old item says how to write is refused with.
+const AMBIGUOUS: &str = "cannot tell which variant or type name to write for a list item";
+
+/// `[a, b]`, what a pair of numbers reads as.
+fn nums(a: i128, b: i128) -> Value {
+    Value::Seq(vec![int(a), int(b)])
+}
+
+/// A list of pairs of numbers.
+fn pairs(items: &[(i128, i128)]) -> Value {
+    Value::Seq(items.iter().map(|(a, b)| nums(*a, *b)).collect())
+}
+
+/// `text` with `value` set to the list `items`, expected to read as `expected`.
+fn set_list(text: &str, items: &[(i128, i128)], expected: Vec<AB>) -> String {
+    set_typed(text, "value", pairs(items), &Field { value: expected })
+}
+
+/// That setting `value` to the list `items` of `text` is refused, with the text unchanged.
+fn assert_refused(text: &str, items: &[(i128, i128)]) {
+    let mut document = Ron::open(text).expect("the document opens");
+    let error = document
+        .set(&segments("value"), &pairs(items))
+        .expect_err("the item is refused");
+
+    assert_eq!(error.kind(), FormatErrorKind::Data, "{items:?}");
+    assert_eq!(error.path(), Some("value"), "{items:?}");
+    assert_eq!(error.reason(), Some(AMBIGUOUS), "{items:?}");
+    assert_eq!(document.finish().expect("the text"), text, "{items:?}");
+}
+
+const MIXED: &str = "(value: [A(1, 2), B(3, 4)])";
+
+#[test]
+fn dropping_the_first_variant_keeps_the_second_under_its_name() {
+    let written = set_list(MIXED, &[(3, 4)], vec![AB::B(3, 4)]);
+
+    assert!(written.contains("B("), "{written}");
+    assert!(!written.contains("A("), "{written}");
+}
+
+#[test]
+fn swapping_the_variants_keeps_each_under_its_name() {
+    let written = set_list(MIXED, &[(3, 4), (1, 2)], vec![AB::B(3, 4), AB::A(1, 2)]);
+
+    assert!(written.find("B(").expect("B") < written.find("A(").expect("A"));
+}
+
+#[test]
+fn a_changed_item_among_different_variants_is_refused() {
+    assert_refused(MIXED, &[(3, 5)]);
+    assert_refused(MIXED, &[(1, 2), (3, 5)]);
+}
+
+#[test]
+fn a_new_item_beside_different_variants_is_refused() {
+    assert_refused(MIXED, &[(1, 2), (3, 4), (5, 6)]);
+}
+
+#[test]
+fn a_list_of_one_variant_changes_and_grows_in_that_variant() {
+    let written = set_list(
+        "(value: [A(1, 2), A(3, 4)])",
+        &[(1, 2), (7, 8), (5, 6)],
+        vec![AB::A(1, 2), AB::A(7, 8), AB::A(5, 6)],
+    );
+
+    assert_eq!(written.matches("A(").count(), 3, "{written}");
+}
+
+#[test]
+fn a_list_of_plain_numbers_is_written_as_before() {
+    let value = Value::Seq(vec![int(7), int(2), int(9)]);
+
+    assert_eq!(
+        set_typed(
+            "(value: [1, 2])",
+            "value",
+            value,
+            &Field {
+                value: vec![7_u8, 2, 9]
+            }
+        ),
+        "(value: [\n    7,\n    2,\n    9,\n])"
+    );
+}
+
+#[test]
+fn a_list_of_unit_variants_changes_in_their_shared_form() {
+    let value = Value::Seq(vec![string("Off"), string("Fast")]);
+    let expected = Field {
+        value: vec![super::typed::Mode::Off, super::typed::Mode::Fast],
+    };
+
+    assert_eq!(
+        set_typed("(value: [Fast, Slow])", "value", value, &expected),
+        "(value: [\n    Off,\n    Fast,\n])"
+    );
+}

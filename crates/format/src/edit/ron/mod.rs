@@ -4,6 +4,7 @@
 
 mod document;
 mod form;
+mod items;
 mod key;
 mod lex;
 mod locate;

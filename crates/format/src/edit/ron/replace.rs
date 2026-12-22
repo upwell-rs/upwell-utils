@@ -67,7 +67,7 @@ fn held(walk: &Walk<'_>, shape: &Shape<'_>, value: &Value) -> bool {
 /// variant holds the string of its name, `Some(…)` what it holds but never a null, a table the
 /// map of the same keys, in order, each held by its own entry, and a list or a tuple the list of
 /// as many items, each held by its own item. Anything else holds what it reads as.
-fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> bool {
+pub(super) fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> bool {
     let within = |located: Located, read: &Value, value: &Value| {
         holds(walk, &Shape::of(walk, located), read, value)
     };
