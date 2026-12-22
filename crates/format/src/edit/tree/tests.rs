@@ -1,14 +1,8 @@
+//! Setting, removing and nesting nodes of a `Value` tree by key path.
+
 use super::{nest, remove, set};
 use crate::edit::Value;
-
-fn map(entries: Vec<(&str, Value)>) -> Value {
-    Value::Map(
-        entries
-            .into_iter()
-            .map(|(key, value)| (key.to_string(), value))
-            .collect(),
-    )
-}
+use crate::edit::testing::map;
 
 #[test]
 fn set_creates_missing_maps_and_replaces_in_place() {

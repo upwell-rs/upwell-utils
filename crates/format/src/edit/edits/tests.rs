@@ -1,3 +1,6 @@
+//! `Edits`: the recorded edits, replayed onto a document of any format, with the path of an
+//! edit in the error that refuses it.
+
 use std::error::Error;
 
 use super::Edits;

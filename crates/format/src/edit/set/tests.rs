@@ -1,3 +1,5 @@
+//! `EditSet`: dispatching recorded edits to the format at an index of a static set.
+
 use super::EditSet;
 use crate::edit::Edits;
 use crate::edit::testing::{First, Logged, Second};

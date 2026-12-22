@@ -1,3 +1,6 @@
+//! `Rewrite`: the whole-document rewrite, which edits the decoded tree and writes it again in
+//! the format's pretty form.
+
 use std::error::Error;
 
 use super::Rewrite;

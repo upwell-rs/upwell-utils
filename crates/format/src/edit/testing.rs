@@ -1,9 +1,68 @@
-//! Test-only editing formats that log the edits they receive.
+//! Test-only editing formats that log the edits they receive, and the fixtures the editors'
+//! tests share: values, key paths and the replay of edits through a format's editor.
 
 use std::marker::PhantomData;
 
 use super::{Document, Edit, Value};
 use crate::{Format, FormatError, FormatId};
+
+/// One edit at a dotted path.
+pub(super) enum Op<'a> {
+    /// Sets the node at the path to a value.
+    Set(&'a str, Value),
+    /// Removes the node at the path, which the document holds.
+    Remove(&'a str),
+}
+
+/// A [`Value::Str`] of `text`.
+pub(super) fn string(text: &str) -> Value {
+    Value::Str(text.to_string())
+}
+
+/// A [`Value::Map`] of `entries`, in order.
+pub(super) fn map(entries: Vec<(&str, Value)>) -> Value {
+    Value::Map(
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value))
+            .collect(),
+    )
+}
+
+/// The keys of the dotted `path`.
+pub(super) fn segments(path: &str) -> Vec<&str> {
+    path.split('.').collect()
+}
+
+/// The text of `text` after `F`'s editor applies `ops`, each of them in turn.
+pub(super) fn applied<F: Edit>(text: &str, ops: &[Op<'_>]) -> String {
+    let mut document = F::open(text).expect("the fixture opens");
+
+    for op in ops {
+        match op {
+            Op::Set(path, value) => document
+                .set(&segments(path), value)
+                .expect("the set applies"),
+            Op::Remove(path) => assert!(
+                document
+                    .remove(&segments(path))
+                    .expect("the remove applies"),
+                "{path} is present"
+            ),
+        }
+    }
+
+    document.finish().expect("the document writes")
+}
+
+/// The error `F`'s editor refuses setting `path` of `text` to `value` with.
+pub(super) fn set_error<F: Edit>(text: &str, path: &str, value: &Value) -> FormatError {
+    let mut document = F::open(text).expect("the fixture opens");
+
+    document
+        .set(&segments(path), value)
+        .expect_err("the set is refused")
+}
 
 /// The text that [`Logged::open`] rejects with a syntax error that keeps a source.
 pub(super) const BAD_TEXT: &str = "bad";

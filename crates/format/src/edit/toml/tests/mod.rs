@@ -1,0 +1,8 @@
+//! The TOML editor: each edit changes only the lines it names, keeps the comments and layout of
+//! the rest, and reads back as the tree with the edit made.
+
+mod examples;
+mod merging;
+mod properties;
+mod support;
+mod tables;

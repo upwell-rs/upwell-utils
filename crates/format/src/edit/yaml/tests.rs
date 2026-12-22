@@ -1,5 +1,9 @@
+//! The YAML editor: each edit changes only its own text, keeps comments and layout, and leaves
+//! alone what an alias may read.
+
+use crate::edit::testing::{Op, applied, set_error, string};
 use crate::edit::{Document, Edit, Value};
-use crate::{FormatError, FormatErrorKind, Yaml};
+use crate::{FormatErrorKind, Yaml};
 
 const FILE: &str = "# Settings for the app.
 
@@ -24,45 +28,14 @@ keep:
   plain: 2
 ";
 
-enum Op {
-    Set(&'static str, Value),
-    Remove(&'static str),
-}
-
-fn str(text: &str) -> Value {
-    Value::Str(text.to_string())
-}
-
-fn path(dotted: &str) -> Vec<&str> {
-    dotted.split('.').collect()
-}
-
-fn edited(text: &str, ops: Vec<Op>) -> String {
-    let mut document = Yaml::open(text).expect("valid YAML");
-
-    for op in ops {
-        match op {
-            Op::Set(key, value) => document.set(&path(key), &value).expect("the set applies"),
-            Op::Remove(key) => {
-                document.remove(&path(key)).expect("the remove applies");
-            }
-        };
-    }
-
-    document.finish().expect("the document writes")
-}
-
-fn set_error(text: &str, key: &str, value: &Value) -> FormatError {
-    let mut document = Yaml::open(text).expect("valid YAML");
-
-    document
-        .set(&path(key), value)
-        .expect_err("the set is refused")
+/// `text` after the editor applies `ops`.
+fn edited(text: &str, ops: Vec<Op<'_>>) -> String {
+    applied::<Yaml>(text, &ops)
 }
 
 #[test]
 fn setting_a_key_changes_only_its_value() {
-    let written = edited(FILE, vec![Op::Set("server.host", str("example.org"))]);
+    let written = edited(FILE, vec![Op::Set("server.host", string("example.org"))]);
 
     assert_eq!(
         written,
@@ -76,8 +49,8 @@ fn new_keys_go_last_in_block_style() {
         FILE,
         vec![
             Op::Set("debug", Value::Bool(true)),
-            Op::Set("logging.level.root", str("debug")),
-            Op::Set("server.tls", str("multi\nline")),
+            Op::Set("logging.level.root", string("debug")),
+            Op::Set("server.tls", string("multi\nline")),
         ],
     );
 
@@ -96,7 +69,7 @@ fn a_flow_mapping_stays_flow_and_strings_are_quoted() {
     let written = edited(
         FILE,
         vec![
-            Op::Set("server.flow.c", str("true")),
+            Op::Set("server.flow.c", string("true")),
             Op::Set("server.flow.d", nested),
         ],
     );
@@ -138,8 +111,8 @@ fn an_empty_text_is_a_new_mapping() {
     let written = edited(
         "",
         vec![
-            Op::Set("logging.level.root", str("debug")),
-            Op::Set("name", str("app")),
+            Op::Set("logging.level.root", string("debug")),
+            Op::Set("name", string("app")),
         ],
     );
 
@@ -162,7 +135,7 @@ fn an_edit_that_would_change_what_an_alias_reads_is_refused() {
     ];
 
     for (key, expected) in cases {
-        let error = set_error(ANCHORED, key, &Value::Int(5));
+        let error = set_error::<Yaml>(ANCHORED, key, &Value::Int(5));
 
         assert_eq!(error.kind(), FormatErrorKind::Data, "{key}: {error:?}");
         assert_eq!(error.path(), Some(key), "{key}: {error:?}");
@@ -191,7 +164,7 @@ fn removing_an_anchored_value_is_refused() {
 #[test]
 fn a_path_through_a_scalar_or_a_sequence_is_not_a_map() {
     for key in ["name.inner", "hosts.first"] {
-        let error = set_error(FILE, key, &Value::Int(1));
+        let error = set_error::<Yaml>(FILE, key, &Value::Int(1));
 
         assert_eq!(error.kind(), FormatErrorKind::Data, "{key}: {error:?}");
         assert_eq!(error.path(), Some(key), "{key}: {error:?}");
@@ -220,7 +193,7 @@ fn the_root_is_not_replaced() {
 #[test]
 fn a_value_the_format_cannot_write_is_refused_with_its_path() {
     let nested = Value::Map(vec![("big".to_string(), Value::Int(i128::MAX))]);
-    let error = set_error(FILE, "server.limits", &nested);
+    let error = set_error::<Yaml>(FILE, "server.limits", &nested);
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.path(), Some("server.limits.big"));
