@@ -1,34 +1,17 @@
 //! Tests for `MessagePack`.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::formats::float_sweep::assert_floats_round_trip;
-use crate::{Decode, Encode, Format, FormatError, FormatErrorKind, Location, MessagePack};
-
-/// A two-field record the tests encode and decode.
-#[derive(Serialize, Deserialize, PartialEq, Debug)]
-struct Record {
-    name: String,
-    count: i64,
-}
-
-fn decode_error(input: &[u8]) -> FormatError {
-    <MessagePack as Decode<Record>>::decode(input)
-        .expect_err("the input does not decode to a record")
-}
+use crate::formats::testing::{Record, decode_failure, round_trip};
+use crate::{Decode, Encode, Format, FormatErrorKind, Location, MessagePack};
 
 #[test]
 fn msgpack_round_trips() {
-    let record = Record {
+    round_trip::<MessagePack, Record>(&Record {
         name: "widget".to_owned(),
         count: -7,
-    };
-
-    let bytes = <MessagePack as Encode<Record>>::encode(&record).expect("a record encodes");
-    let decoded =
-        <MessagePack as Decode<Record>>::decode(&bytes).expect("the encoded record decodes");
-
-    assert_eq!(decoded, record);
+    });
 }
 
 #[test]
@@ -38,7 +21,7 @@ fn msgpack_floats_round_trip_to_the_same_bits() {
 
 #[test]
 fn msgpack_garbage_is_an_error_with_its_id() {
-    let error = decode_error(&[0xc1]);
+    let error = decode_failure::<MessagePack, Record>(&[0xc1]);
 
     assert_eq!(error.format(), MessagePack::ID);
 }
@@ -117,8 +100,14 @@ fn msgpack_reads_nesting_at_the_limit() {
 
 #[test]
 fn msgpack_malformed_input_is_syntax() {
-    assert_eq!(decode_error(&[]).kind(), FormatErrorKind::Syntax);
-    assert_eq!(decode_error(&[0xc1]).kind(), FormatErrorKind::Syntax);
+    assert_eq!(
+        decode_failure::<MessagePack, Record>(&[]).kind(),
+        FormatErrorKind::Syntax
+    );
+    assert_eq!(
+        decode_failure::<MessagePack, Record>(&[0xc1]).kind(),
+        FormatErrorKind::Syntax
+    );
 }
 
 #[test]
@@ -126,7 +115,10 @@ fn msgpack_missing_field_is_data() {
     let bytes = <MessagePack as Encode<_>>::encode(&serde_json::json!({"name": "widget"}))
         .expect("a map encodes");
 
-    assert_eq!(decode_error(&bytes).kind(), FormatErrorKind::Data);
+    assert_eq!(
+        decode_failure::<MessagePack, Record>(&bytes).kind(),
+        FormatErrorKind::Data
+    );
 }
 
 #[test]
@@ -140,7 +132,7 @@ fn msgpack_rejects_trailing_input() {
     assert!(bytes.contains(&0x0a));
     bytes.extend_from_slice(b"garbage");
 
-    let error = decode_error(&bytes);
+    let error = decode_failure::<MessagePack, Record>(&bytes);
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location(), Location::new(1, 21));

@@ -1,8 +1,4 @@
-//! MessagePack through `rmp-serde`.
-
-mod depth;
-#[cfg(test)]
-mod tests;
+//! The MessagePack format.
 
 use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
@@ -45,13 +41,13 @@ impl<T: Serialize + ?Sized> Encode<T> for MessagePack {
 
 impl<T: DeserializeOwned> Decode<T> for MessagePack {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        if let Some(offset) = depth::too_deep(bytes) {
+        if let Some(offset) = super::depth::too_deep(bytes) {
             return Err(too_deep(Self::ID, byte_location(offset)));
         }
 
         let mut rest = bytes;
         let mut decoder = rmp_serde::Deserializer::new(&mut rest);
-        decoder.set_max_depth(depth::DECODER_DEPTH);
+        decoder.set_max_depth(super::depth::DECODER_DEPTH);
 
         let value = T::deserialize(&mut decoder).map_err(classify)?;
 

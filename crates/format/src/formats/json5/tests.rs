@@ -1,34 +1,19 @@
 //! Tests for `Json5`.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::formats::float_sweep::assert_floats_round_trip;
-use crate::{Decode, Encode, FormatError, FormatErrorKind, Json5};
-
-/// A two-field record the tests encode and decode.
-#[derive(Serialize, Deserialize, PartialEq, Debug)]
-struct Point {
-    x: i32,
-    y: i32,
-}
-
-fn decode_error(input: &[u8]) -> FormatError {
-    <Json5 as Decode<Point>>::decode(input).expect_err("the input does not decode to a point")
-}
+use crate::formats::testing::{Point, decode_failure, round_trip};
+use crate::{Decode, FormatErrorKind, Json5};
 
 #[test]
 fn json5_round_trips() {
-    let point = Point { x: 3, y: -4 };
-
-    let bytes = <Json5 as Encode<Point>>::encode(&point).expect("a point encodes");
-    let decoded = <Json5 as Decode<Point>>::decode(&bytes).expect("the encoded point decodes");
-
-    assert_eq!(decoded, point);
+    round_trip::<Json5, Point>(&Point { x: 3, y: -4 });
 }
 
 #[test]
 fn json5_locates_a_syntax_error() {
-    let error = decode_error(b"{");
+    let error = decode_failure::<Json5, Point>(b"{");
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.location().is_some());
@@ -36,7 +21,7 @@ fn json5_locates_a_syntax_error() {
 
 #[test]
 fn json5_invalid_utf8_is_a_syntax_error() {
-    let error = decode_error(b"\xff");
+    let error = decode_failure::<Json5, Point>(b"\xff");
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
 }
@@ -81,7 +66,7 @@ fn nested_unknown_field(depth: usize) -> Vec<u8> {
 
 #[test]
 fn json5_rejects_deep_nesting_with_a_location() {
-    let error = decode_error(&nested_unknown_field(100_000));
+    let error = decode_failure::<Json5, Point>(&nested_unknown_field(100_000));
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.location().is_some());
@@ -94,7 +79,10 @@ fn json5_reads_nesting_at_the_limit() {
     let past_limit = nested_unknown_field(128);
 
     assert!(<Json5 as Decode<Point>>::decode(&at_limit).is_ok());
-    assert_eq!(decode_error(&past_limit).kind(), FormatErrorKind::Syntax);
+    assert_eq!(
+        decode_failure::<Json5, Point>(&past_limit).kind(),
+        FormatErrorKind::Syntax
+    );
 }
 
 #[test]
@@ -104,14 +92,7 @@ fn json5_does_not_count_brackets_in_strings_or_comments() {
         "{{x: 1, // {brackets}\n y: 2, /* {brackets} */ s: \"{brackets}\", t: '\\'{brackets}'}}"
     );
 
-    #[derive(Deserialize)]
-    #[allow(dead_code, reason = "the fields are only decoded")]
-    struct Loose {
-        x: i32,
-        y: i32,
-    }
-
-    assert!(<Json5 as Decode<Loose>>::decode(input.as_bytes()).is_ok());
+    assert!(<Json5 as Decode<Point>>::decode(input.as_bytes()).is_ok());
 }
 
 #[test]
@@ -137,7 +118,7 @@ fn json5_malformed_numbers_are_syntax_errors() {
 
 #[test]
 fn json5_locates_an_error_at_the_end_of_input() {
-    let error = decode_error(b"{\n\n port: 1");
+    let error = decode_failure::<Json5, Point>(b"{\n\n port: 1");
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location().map(|location| location.line), Some(3));
@@ -149,7 +130,7 @@ fn json5_counts_brackets_after_every_line_comment_terminator() {
         let deep = "[".repeat(100_000);
         let input = format!("{{x: 1, y: 2, // x{terminator}extra: {deep}}}");
 
-        let error = decode_error(input.as_bytes());
+        let error = decode_failure::<Json5, Point>(input.as_bytes());
 
         assert_eq!(error.kind(), FormatErrorKind::Syntax, "{terminator:?}");
         assert!(error.to_string().contains("nesting is too deep"));
@@ -161,7 +142,7 @@ fn json5_counts_brackets_after_a_comment_with_other_multibyte_text() {
     let deep = "[".repeat(100_000);
     let input = format!("{{x: 1, y: 2, // é’ x\nextra: {deep}}}");
 
-    let error = decode_error(input.as_bytes());
+    let error = decode_failure::<Json5, Point>(input.as_bytes());
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.to_string().contains("nesting is too deep"));
@@ -278,7 +259,7 @@ fn json5_reads_non_finite_floats() {
 const TERMINATORS: [&str; 4] = ["\r", "\r\n", "\u{2028}", "\u{2029}"];
 
 fn location_of(input: &[u8]) -> (usize, usize) {
-    let location = decode_error(input)
+    let location = decode_failure::<Json5, Point>(input)
         .location()
         .expect("the error has a location");
 

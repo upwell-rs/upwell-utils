@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 
-use crate::formats::support::{data_from, syntax_at};
-use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
+use crate::formats::support::{data_from, locate_line_column, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// JSON: `.json`, `application/json`.
 ///
@@ -44,27 +44,13 @@ impl<T: DeserializeOwned> Decode<T> for Json {
         serde_json::from_slice(bytes).map_err(|e| match e.classify() {
             Category::Data | Category::Io => data_from(Self::ID, e),
             Category::Syntax | Category::Eof => {
-                let location = (e.line() > 0).then(|| locate(bytes, e.line(), e.column()));
+                let location =
+                    (e.line() > 0).then(|| locate_line_column(bytes, e.line(), e.column()));
 
                 syntax_at(Self::ID, location, e)
             }
         })
     }
-}
-
-/// The character location of `serde_json`'s 1-based `line` and byte `column`.
-///
-/// `serde_json`'s column is the 1-based byte of the last byte it read, so the
-/// location is the character that byte belongs to. A column of 0, which
-/// `serde_json` leaves for empty input, is the start of the line.
-fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
-    let line_start: usize = bytes
-        .split_inclusive(|&b| b == b'\n')
-        .take(line - 1)
-        .map(<[u8]>::len)
-        .sum();
-
-    Location::of_offset(bytes, line_start + column.saturating_sub(1))
 }
 
 #[cfg(all(test, feature = "float_roundtrip"))]
