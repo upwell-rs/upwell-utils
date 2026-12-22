@@ -20,6 +20,8 @@ pub(super) enum Shape<'a> {
     Table(Table),
     /// A `[…]` list, and its items.
     Seq(Vec<Located>),
+    /// A `(…)` tuple of at least one item and no `key:`, and its items.
+    Tuple(Vec<Located>),
     /// Anything else.
     Other,
 }
@@ -33,7 +35,7 @@ impl<'a> Shape<'a> {
             return Self::Some(inner);
         }
 
-        if let Some(items) = structure.items(value) {
+        if let Some(items) = structure.items(value, "[") {
             return Self::Seq(items);
         }
 
@@ -48,7 +50,10 @@ impl<'a> Shape<'a> {
             Some(_) => Self::Other,
             None => match structure.node(value) {
                 Ok(Node::Table(table)) => Self::Table(table),
-                _ => Self::Other,
+                _ => match structure.items(value, "(") {
+                    Some(items) if !items.is_empty() => Self::Tuple(items),
+                    _ => Self::Other,
+                },
             },
         }
     }
@@ -63,6 +68,7 @@ pub(super) enum Base {
     Struct,
     Map,
     Seq,
+    Tuple,
     Other,
 }
 
@@ -85,6 +91,7 @@ fn signature(walk: &Walk<'_>, value: Located) -> (usize, Base) {
             Shape::Table(table) if table.style == Style::Struct => Base::Struct,
             Shape::Table(_) => Base::Map,
             Shape::Seq(_) => Base::Seq,
+            Shape::Tuple(_) => Base::Tuple,
             Shape::Other => Base::Other,
         };
 

@@ -123,7 +123,18 @@ pub(super) fn write<'v>(
         (Shape::Seq(items), Value::Seq(values)) => {
             let item = alike(walk, items).map(|(item, _)| item);
 
-            Some(seq(walk, value, values, Form { like: item, ..form })?)
+            Some(seq(walk, value, values, ("[", "]"), |_| Form {
+                like: item,
+                ..form
+            })?)
+        }
+        (Shape::Tuple(items), Value::Seq(values)) if items.len() == values.len() => {
+            let form = |at: usize| Form {
+                like: items.get(at).copied(),
+                ..form
+            };
+
+            Some(seq(walk, value, values, ("(", ")"), form)?)
         }
         _ => None,
     };
@@ -217,18 +228,20 @@ fn entries_text<'v>(
     }))
 }
 
-/// `value`, a list of `items`, each written in `form`.
+/// `value`, a list of `items` between `brackets`, each written in the form `form` gives its
+/// position.
 fn seq<'v>(
     walk: &Walk<'_>,
     value: &'v Value,
     items: &'v [Value],
-    form: Form,
+    brackets: (&str, &str),
+    form: impl Fn(usize) -> Form,
 ) -> Result<Written<'v>, FormatError> {
     let mut texts = Vec::with_capacity(items.len());
     let mut reads = Vec::with_capacity(items.len());
 
-    for item in items {
-        let written = write(walk, item, form)?;
+    for (at, item) in items.iter().enumerate() {
+        let written = write(walk, item, form(at))?;
 
         texts.push(written.text);
         reads.push(written.reads);
@@ -241,7 +254,7 @@ fn seq<'v>(
     };
 
     Ok(Written {
-        text: compose(("[", "]"), &texts),
+        text: compose(brackets, &texts),
         reads,
     })
 }
@@ -258,7 +271,9 @@ fn fresh<'v>(walk: &Walk<'_>, value: &'v Value, place: Place) -> Result<Written<
                 return Ok(written);
             }
         }
-        (Place::Struct, Value::Seq(items)) => return seq(walk, value, items, inside),
+        (Place::Struct, Value::Seq(items)) => {
+            return seq(walk, value, items, ("[", "]"), |_| inside);
+        }
         _ => {}
     }
 

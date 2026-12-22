@@ -210,11 +210,11 @@ impl<'a> Structure<'a> {
             .flatten()
     }
 
-    /// The items of `value` when it is a `[…]` sequence.
-    pub(super) fn items(&self, value: Value) -> Option<Vec<Value>> {
+    /// The items of `value` when it is opened by `open`, `[` for a sequence or `(` for a tuple.
+    pub(super) fn items(&self, value: Value, open: &str) -> Option<Vec<Value>> {
         let first = value.first;
 
-        if !self.is(first, Kind::Open, "[") {
+        if !self.is(first, Kind::Open, open) {
             return None;
         }
 

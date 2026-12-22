@@ -65,8 +65,8 @@ fn held(walk: &Walk<'_>, shape: &Shape<'_>, value: &Value) -> bool {
 
 /// Whether a value of `shape`, which reads as `read`, holds `value`, all the way down: a unit
 /// variant holds the string of its name, `Some(…)` what it holds but never a null, a table the
-/// map of the same keys, in order, each held by its own entry, and a list the list of as many
-/// items, each held by its own item. Anything else holds what it reads as.
+/// map of the same keys, in order, each held by its own entry, and a list or a tuple the list of
+/// as many items, each held by its own item. Anything else holds what it reads as.
 fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> bool {
     let within = |located: Located, read: &Value, value: &Value| {
         holds(walk, &Shape::of(walk, located), read, value)
@@ -89,7 +89,7 @@ fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> boo
                                 .is_some_and(|entry| within(entry.value, read, value))
                     })
         }
-        (Shape::Seq(items), Value::Seq(reads), Value::Seq(values)) => {
+        (Shape::Seq(items) | Shape::Tuple(items), Value::Seq(reads), Value::Seq(values)) => {
             items.len() == reads.len()
                 && reads.len() == values.len()
                 && items
