@@ -7,6 +7,7 @@ use super::document::Walk;
 use super::form::{Form, INDENT, Place, entry_form};
 use super::key::key;
 use super::locate::{Table, Value as Located};
+use super::over_none::entry_replacing;
 use super::replace::{Replacement, replacement};
 use super::splice::Splices;
 use crate::FormatError;
@@ -56,7 +57,12 @@ pub(super) fn plan<'v>(
     }
 
     let (splices, reads) = match table.entry(last) {
-        Some(found) => match replace(walk, found.value, value, Place::of(table.style))? {
+        Some(found) => match replace(
+            walk,
+            found.value,
+            value,
+            entry_replacing(walk, &table, found.value),
+        )? {
             Some(replaced) => replaced,
             None => return Ok(None),
         },
@@ -91,14 +97,15 @@ fn create(walk: &Walk<'_>, value: &Value) -> Result<(Splices, Cow<'static, Value
     Ok((splices, Cow::Owned(written.reads.into_owned())))
 }
 
-/// Replaces the text of `old` with `value`, or `None` when it already holds `value`.
+/// Replaces the text of `old` with `value`, written in `form`, or `None` when it already holds
+/// `value`.
 fn replace<'v>(
     walk: &Walk<'_>,
     old: Located,
     value: &'v Value,
-    place: Place,
+    form: Form,
 ) -> Result<Option<(Splices, Cow<'v, Value>)>, FormatError> {
-    let Some(Replacement { range, text, reads }) = replacement(walk, old, value, place)? else {
+    let Some(Replacement { range, text, reads }) = replacement(walk, old, value, form)? else {
         return Ok(None);
     };
     let mut splices = Splices::default();

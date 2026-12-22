@@ -14,7 +14,7 @@ use crate::{FormatErrorKind, Ron};
 
 /// An enum of two tuple variants.
 #[derive(Debug, PartialEq, Deserialize)]
-enum AB {
+pub(super) enum AB {
     A(u8, u8),
     B(u8, u8),
 }

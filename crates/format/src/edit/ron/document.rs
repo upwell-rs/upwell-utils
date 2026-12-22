@@ -65,12 +65,13 @@ impl Edit for Ron {
 /// Values are written so that what read the file as its types reads them too. A value replacing
 /// another is written in the old one's form: inside its `Some(…)`, as `Some(…)` over `None`, as
 /// a bare (or `r#`) name over a unit variant, as a character over a character, and as a struct
-/// of the same name over a struct, its fields like the fields they replace. A new value is
-/// written like its siblings when they are all alike in a map or a list (`Some(Slow)` beside
-/// `Some(Fast)`, say), or all bare unit variants in a struct. Otherwise it is written as `ron`
-/// writes it pretty-printed, with a null as `None`, except that a table in a struct is an
-/// anonymous struct, `(field: …)`, as are the tables inside it; a table with a key no field can
-/// have, even raw, is a map. A new document's table is a struct, the config's root, unless it has
+/// of the same name over a struct, its fields like the fields they replace. A new value, or one
+/// over a `None` in a map, is written like its siblings when they are all alike in a map or a
+/// list, the `None`s aside (`Some(Slow)` beside `Some(Fast)`, say), and a new value also when
+/// they are all bare unit variants in a struct. Otherwise it is written as `ron` writes it
+/// pretty-printed, with a null as `None`, except that a table in a struct is an anonymous
+/// struct, `(field: …)`, as are the tables inside it; a table with a key no field can have, even
+/// raw, is a map. A new document's table is a struct, the config's root, unless it has
 /// such a key.
 ///
 /// A map set onto an existing table replaces the table's text; it is not merged key by key.

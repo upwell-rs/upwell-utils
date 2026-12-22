@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use super::document::Walk;
-use super::form::{Form, Place};
+use super::form::Form;
 use super::locate::Value as Located;
 use super::read::{find, same};
 use super::shape::Shape;
@@ -19,22 +19,23 @@ pub(super) struct Replacement<'v> {
     pub(super) reads: Cow<'v, Value>,
 }
 
-/// The replacement that sets `old`, a value held in `place`, to `value`, or `None` when `old`
-/// already holds it.
+/// The replacement that sets `old` to `value`, written in `form`, or `None` when `old` already
+/// holds it.
 ///
-/// A value inside `Some(…)` is replaced inside it, unless the new value is a null, which writes
-/// `None`. Anything else is written like `old`: a unit variant holds the string of its own
-/// name, and only `None` and `()` hold a null, never a `Some(…)`, whatever it holds.
+/// A value inside `Some(…)` is replaced inside it, like what it holds, unless the new value is a
+/// null, which writes `None`. Anything else is written in `form`, which is like `old` but over a
+/// bare `None` in a map (see [`over_none`](super::over_none)): a unit variant holds the string of
+/// its own name, and only `None` and `()` hold a null, never a `Some(…)`, whatever it holds.
 pub(super) fn replacement<'v>(
     walk: &Walk<'_>,
     old: Located,
     value: &'v Value,
-    place: Place,
+    form: Form,
 ) -> Result<Option<Replacement<'v>>, FormatError> {
     let shape = Shape::of(walk, old);
 
     if let (Shape::Some(inner), false) = (&shape, matches!(value, Value::Null)) {
-        return replacement(walk, *inner, value, place);
+        return replacement(walk, *inner, value, Form::like(*inner, form.place));
     }
 
     if held(walk, &shape, value) {
@@ -43,7 +44,7 @@ pub(super) fn replacement<'v>(
 
     let range = walk.readable(walk.structure.span(old))?;
     let indent = walk.readable(walk.layout.indent(range.start))?;
-    let written = walk.write(value, Form::like(old, place), indent)?;
+    let written = walk.write(value, form, indent)?;
 
     Ok(Some(Replacement {
         range,

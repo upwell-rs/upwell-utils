@@ -5,9 +5,9 @@
 //! `Some(…)`, as `Some(…)` over `None` (unless the document enables `implicit_some`), as a bare
 //! name over a unit variant, as a character over a character, as a struct of the same name over
 //! a struct, with each field like the field it replaces, as a map over a map, with keys of its
-//! keys' type and values like their own or, for a new key, like the other values, and as a list
-//! of items like the old ones. Siblings count when they are all written alike: all `Some(Fast)`,
-//! say, makes a new string `Some(Slow)`.
+//! keys' type and values like their own or, for a new key or over a `None`, like the other
+//! values, and as a list of items like the old ones. Siblings count when they are all written
+//! alike: all `Some(Fast)`, say, makes a new string `Some(Slow)`, also over a `None` beside them.
 //!
 //! A new value the file shows nothing of is written as `ron` writes it, except in a struct or
 //! as the document's root: a table there is an anonymous struct, `(field: …)`, which reads as
@@ -22,6 +22,7 @@ use super::items::likes;
 use super::key::{field, map_key};
 use super::kin::Kin;
 use super::locate::{Style, Table, Value as Located};
+use super::over_none::over_none;
 use super::shape::{Base, Shape};
 use super::write::{char_literal, render, variant};
 use crate::FormatError;
@@ -210,8 +211,12 @@ fn table_like<'v>(
         Place::Other,
     );
     let key = |name: &str| map_key(name, &keys).or_else(|| map_key(name, &[]));
-    let form =
-        |name: &str| old(name).map_or_else(|| others.clone(), |old| Form::like(old, Place::Other));
+    let form = |name: &str| {
+        old(name).map_or_else(
+            || others.clone(),
+            |old| over_none(walk, old, Place::Other, || others.clone()),
+        )
+    };
 
     entries_text(walk, value, entries, ("{", "}"), key, form)
 }

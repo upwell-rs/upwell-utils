@@ -13,7 +13,7 @@ use crate::edit::testing::{map, string};
 
 /// A struct with a required and an optional field.
 #[derive(Debug, PartialEq, Deserialize)]
-struct Xy {
+pub(super) struct Xy {
     x: u8,
     y: Option<u8>,
 }
@@ -42,12 +42,12 @@ struct Moded {
 }
 
 /// `Xy { x, y }`.
-fn xy(x: u8, y: Option<u8>) -> Xy {
+pub(super) fn xy(x: u8, y: Option<u8>) -> Xy {
     Xy { x, y }
 }
 
 /// `{x: x, y: y}`, or `{x: x}` without `y`.
-fn x_y(x: i128, y: Option<i128>) -> Value {
+pub(super) fn x_y(x: i128, y: Option<i128>) -> Value {
     let mut entries = vec![("x", int(x))];
 
     if let Some(y) = y {

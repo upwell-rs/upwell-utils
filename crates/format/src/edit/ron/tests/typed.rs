@@ -43,7 +43,7 @@ pub(super) struct Field<T> {
 /// A unit-only enum whose variants' names are a keyword or need a raw identifier, or cannot be
 /// one at all.
 #[derive(Debug, PartialEq, Deserialize)]
-enum Odd {
+pub(super) enum Odd {
     Fast,
     #[serde(rename = "a-b")]
     Dashed,
