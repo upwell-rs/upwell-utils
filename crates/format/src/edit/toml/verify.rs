@@ -5,6 +5,7 @@
 use toml_edit::{Document, Item, TableLike, Value as TomlValue};
 
 use super::super::Value;
+use super::super::value::same_float;
 
 /// Whether the node at the non-empty `path` of `document` holds `value`.
 pub(super) fn holds(document: &Document<String>, path: &[&str], value: &Value) -> bool {
@@ -61,12 +62,6 @@ pub(super) fn value_holds(toml: &TomlValue, value: &Value) -> bool {
         (TomlValue::InlineTable(table), Value::Map(entries)) => table_holds(table, entries),
         _ => false,
     }
-}
-
-/// Whether `left` and `right` are the same float: the sign of zero counts, and NaN is equal to
-/// NaN.
-fn same_float(left: f64, right: f64) -> bool {
-    left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }
 
 /// Whether `table` holds exactly the keys of `entries`, each with its value.

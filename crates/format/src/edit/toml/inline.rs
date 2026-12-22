@@ -5,6 +5,7 @@ use toml_edit::{InlineTable, RawString, Value as TomlValue};
 
 use super::super::check::Fault;
 use super::super::{Value, tree};
+use super::merge::stale;
 use super::render::inline;
 use super::set::Refusal;
 use super::verify::value_holds;
@@ -67,12 +68,7 @@ fn remove_below(table: &mut InlineTable, path: &[&str]) -> bool {
 /// Merges `entries` into `table` key by key: a key it holds is set in place, a new key goes
 /// after its last entry, and a key `entries` lacks is removed.
 pub(super) fn merge(table: &mut InlineTable, entries: &[(String, Value)]) -> Result<(), Fault> {
-    let stale: Vec<String> = table
-        .iter()
-        .map(|(key, _)| key)
-        .filter(|key| entries.iter().all(|(new, _)| new != key))
-        .map(str::to_string)
-        .collect();
+    let stale = stale(table.iter().map(|(key, _)| key), entries);
 
     for (key, value) in entries {
         set_in(table, key, value)?;

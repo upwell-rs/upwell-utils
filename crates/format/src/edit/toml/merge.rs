@@ -43,6 +43,17 @@ pub(super) fn planned(
     Ok(plan(&layout)?.map(|change| change.apply(&layout)))
 }
 
+/// The keys among `keys` that `entries` lacks, which a merge removes.
+pub(super) fn stale<'k>(
+    keys: impl IntoIterator<Item = &'k str>,
+    entries: &[(String, Value)],
+) -> Vec<String> {
+    keys.into_iter()
+        .filter(|key| entries.iter().all(|(new, _)| new != key))
+        .map(str::to_string)
+        .collect()
+}
+
 /// A document changed one step at a time, each step laid out on the text the one before wrote.
 /// It borrows the document until the first change parses a new one.
 struct Draft<'a> {
@@ -85,13 +96,12 @@ impl Draft<'_> {
     /// Merges `entries` into the table at `path`: each of them set, then the keys they lack
     /// removed.
     fn merge(&mut self, path: &[Step<'_>], entries: &[(String, Value)]) -> Result<(), Refusal> {
-        let stale: Vec<String> = Layout::of(&self.document)
-            .ok_or(Refusal::Unwritable)?
-            .keys(path)
-            .into_iter()
-            .filter(|key| entries.iter().all(|(new, _)| new != key))
-            .map(str::to_string)
-            .collect();
+        let stale = stale(
+            Layout::of(&self.document)
+                .ok_or(Refusal::Unwritable)?
+                .keys(path),
+            entries,
+        );
 
         for (key, value) in entries {
             self.set(&child(path, key), value)?;

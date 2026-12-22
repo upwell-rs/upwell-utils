@@ -2,11 +2,11 @@
 //! them, and a table it leaves empty is shown by a header of its own.
 
 use super::inline;
-use super::layout::{Layout, Shape};
-use super::render::table_text;
+use super::layout::{Layout, Shape, StatementId};
+use super::render::header_text;
 use super::set::{Refusal, parse_value};
 use super::splice::{Change, Insert, Splice};
-use super::statement::{StatementId, Step, keys};
+use super::statement::{Step, keys};
 
 /// What removing the node at the non-empty `path` of `layout` changes, or `None` when the
 /// document holds none there.
@@ -41,7 +41,10 @@ fn removed(
     let mut splice = Splice::new(layout.line_count());
 
     layout.drop_statements(&under, None, &mut splice);
-    show_emptied(layout, parents, &under, &mut splice)?;
+
+    if needs_header(layout, parents) {
+        show_emptied(layout, parents, &under, &mut splice)?;
+    }
 
     Ok(Change::Lines(splice))
 }
@@ -65,25 +68,24 @@ fn remove_inline(
     }))
 }
 
-/// Writes a header for the table at `table` when removing the node written by the statements
-/// `under` leaves it empty and it has none of its own (a dotted or implicit table), so it still
-/// reads as a table. The header goes in place of the first removed line when no entry below it
-/// would move into the table, else after the last table below the one that holds its lines.
+/// Whether removing the only entry of the table at `table` leaves it empty with no header of
+/// its own (a dotted or implicit table), so it needs one to still read as a table.
+fn needs_header(layout: &Layout<'_>, table: &[Step<'_>]) -> bool {
+    matches!(layout.shape(table), Some(Shape::Dotted | Shape::Implicit))
+        && layout.entries(table) == 1
+}
+
+/// Writes a header for the table at `table`, which removing the node written by the statements
+/// `under` leaves empty. The header goes in place of the first removed line when no entry below
+/// it would move into the table, else after the last table below the one that holds its lines.
 fn show_emptied(
     layout: &Layout<'_>,
     table: &[Step<'_>],
     under: &[StatementId],
     splice: &mut Splice,
 ) -> Result<(), Refusal> {
-    if !matches!(layout.shape(table), Some(Shape::Dotted | Shape::Implicit))
-        || layout.entries(table) != 1
-    {
-        return Ok(());
-    }
-
-    let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
     let anchor = under.first().copied().ok_or(Refusal::Unwritable)?;
-    let text = table_text(&keys(parents), name, &[])?;
+    let text = header_text(table, None)?;
 
     if layout.header_fits_at(anchor, &layout.mark(under)) {
         splice.insert(layout.statement(anchor).lines.start, Insert::plain(text));

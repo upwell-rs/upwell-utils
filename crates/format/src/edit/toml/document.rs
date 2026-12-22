@@ -2,7 +2,7 @@
 
 use toml_edit::Document as Parsed;
 
-use super::super::check::{check_at, root_replaced};
+use super::super::check::{split_checked, split_key};
 use super::super::{Document, Edit, Value};
 use super::layout::Layout;
 use super::merge::{planned, set};
@@ -110,11 +110,7 @@ impl TomlDocument {
 
 impl Document for TomlDocument {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
-        check_at(Toml::ID, Toml::LIMITS, path, value)?;
-
-        if path.is_empty() {
-            return Err(root_replaced(Toml::ID));
-        }
+        split_checked(Toml::ID, Toml::LIMITS, path, value)?;
 
         self.write(
             path,
@@ -126,9 +122,7 @@ impl Document for TomlDocument {
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        if path.is_empty() {
-            return Err(root_replaced(Toml::ID));
-        }
+        split_key(Toml::ID, path)?;
 
         self.edit(
             path,

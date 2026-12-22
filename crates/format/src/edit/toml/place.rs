@@ -2,10 +2,10 @@
 //! end of a table's entries and of everything below it, and whether a line may go in a place
 //! without moving other entries into another table.
 
-use super::layout::{Layout, Shape};
+use super::layout::{Layout, Shape, StatementId};
 use super::render::Spacing;
 use super::splice::{Insert, Splice};
-use super::statement::{Line, Marked, StatementId, Step};
+use super::statement::{Line, Marked, Step};
 
 impl<'d> Layout<'d> {
     /// Deletes statement `id` with the comment lines right above it. The lines above those, up
