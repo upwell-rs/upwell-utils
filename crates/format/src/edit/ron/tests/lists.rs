@@ -2,6 +2,8 @@
 //! the new item, or the shared form of old items that are all alike. Otherwise the edit is
 //! refused when writing the item fresh would drop a variant or type name.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use super::support::int;
@@ -193,4 +195,57 @@ fn a_new_map_entry_beside_different_struct_variants_is_not_written_as_one() {
 
     assert_eq!(written.matches("Foo(").count(), 1, "{written}");
     assert_eq!(written.matches("Bar(").count(), 1, "{written}");
+}
+
+/// A struct with a required and an optional field.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Xy {
+    x: u8,
+    y: Option<u8>,
+}
+
+/// An `Xy` with only `x`.
+fn xy(x: u8) -> Xy {
+    Xy { x, y: None }
+}
+
+#[test]
+fn a_new_map_entry_beside_structs_with_different_fields_is_an_anonymous_struct() {
+    let text = "(value: {\"a\": (x: 1), \"b\": (x: 2, y: Some(3))})";
+    let expected = Field {
+        value: BTreeMap::from([
+            ("a".to_string(), xy(1)),
+            ("b".to_string(), Xy { x: 2, y: Some(3) }),
+            ("c".to_string(), xy(5)),
+        ]),
+    };
+    let written = set_typed(text, "value.c", x(5), &expected);
+
+    assert!(written.contains("\"c\": (\n"), "{written}");
+}
+
+#[test]
+fn a_new_map_entry_beside_somes_of_structs_with_different_fields_is_a_some_of_one() {
+    let text = "(value: {\"a\": Some((x: 1)), \"b\": Some((x: 2, y: Some(3)))})";
+    let expected = Field {
+        value: BTreeMap::from([
+            ("a".to_string(), Some(xy(1))),
+            ("b".to_string(), Some(Xy { x: 2, y: Some(3) })),
+            ("c".to_string(), Some(xy(5))),
+        ]),
+    };
+    let written = set_typed(text, "value.c", x(5), &expected);
+
+    assert!(written.contains("\"c\": Some("), "{written}");
+}
+
+#[test]
+fn a_new_list_item_beside_structs_with_different_fields_is_an_anonymous_struct() {
+    let text = "(value: {\"k\": [(x: 1), (x: 2, y: Some(3))]})";
+    let value = Value::Seq(vec![x(1), x(2), x(5)]);
+    let expected = Field {
+        value: BTreeMap::from([("k".to_string(), vec![xy(1), xy(2), xy(5)])]),
+    };
+
+    set_typed(text, "value.k", value, &expected);
 }

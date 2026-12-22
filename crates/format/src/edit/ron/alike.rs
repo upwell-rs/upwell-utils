@@ -3,6 +3,8 @@
 //! alike whatever its name, since the value written supplies it.
 
 use super::document::Walk;
+use super::form::{Form, Place};
+use super::items::carries_name;
 use super::locate::{Style, Table, Value as Located};
 use super::shape::{Base, Shape, signature};
 
@@ -18,6 +20,43 @@ pub(super) fn alike<'a>(
     values
         .all(|value| deep(walk, first, value))
         .then(|| (first, signature(walk, first)))
+}
+
+/// How a new value among `siblings` is written, held in `place`: like the first when they are
+/// all written alike all the way down; as an anonymous struct, `(x: 5)`, inside the same
+/// `Some(…)`s, with no sibling's fields copied, when they are all anonymous structs that differ
+/// in their fields and nothing inside them carries a name; and like nothing otherwise.
+pub(super) fn siblings(
+    walk: &Walk<'_>,
+    siblings: impl IntoIterator<Item = Located>,
+    place: Place,
+) -> Form {
+    let siblings: Vec<Located> = siblings.into_iter().collect();
+
+    if let Some((like, _)) = alike(walk, siblings.iter().copied()) {
+        return Form::like(like, place);
+    }
+
+    match anonymous(walk, &siblings) {
+        Some(somes) => Form {
+            somes,
+            ..Form::fresh(Place::Struct)
+        },
+        None => Form::fresh(place),
+    }
+}
+
+/// How many `Some(…)`s all of `values` are inside, when they are anonymous structs under as many
+/// and nothing inside them carries a name.
+fn anonymous(walk: &Walk<'_>, values: &[Located]) -> Option<usize> {
+    let (first, rest) = values.split_first()?;
+    let (somes, base) = signature(walk, *first);
+    let shared = (somes, Base::Struct(None));
+
+    (base == shared.1
+        && rest.iter().all(|value| signature(walk, *value) == shared)
+        && !values.iter().any(|value| carries_name(walk, *value)))
+    .then_some(somes)
 }
 
 /// Whether every one of `values` is written like the first, all the way down.

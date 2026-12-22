@@ -16,7 +16,7 @@
 
 use std::borrow::Cow;
 
-use super::alike::alike;
+use super::alike::{alike, siblings};
 use super::document::{UNWRITABLE, Walk};
 use super::items::likes;
 use super::key::{field, map_key};
@@ -58,12 +58,26 @@ pub(super) struct Form {
     pub(super) like: Option<Located>,
     /// What holds it, for what the file shows nothing of.
     pub(super) place: Place,
+    /// How many `Some(…)` to wrap a value written like nothing in.
+    pub(super) somes: usize,
 }
 
 impl Form {
     /// A value written like nothing in the file, held in `place`.
     pub(super) fn fresh(place: Place) -> Self {
-        Self { like: None, place }
+        Self {
+            like: None,
+            place,
+            somes: 0,
+        }
+    }
+
+    /// A value written like `old`, held in `place`.
+    pub(super) fn like(old: Located, place: Place) -> Self {
+        Self {
+            like: Some(old),
+            ..Self::fresh(place)
+        }
     }
 }
 
@@ -79,13 +93,19 @@ pub(super) struct Written<'v> {
 /// alike in a map, whose values share a type, and when they are all bare unit variants in a
 /// struct, whose fields have types of their own.
 pub(super) fn entry_form(walk: &Walk<'_>, table: &Table) -> Form {
-    let like = alike(walk, table.entries.iter().map(|entry| entry.value))
-        .filter(|(_, shared)| table.style == Style::Map || *shared == (0, Base::Variant))
+    let values = table.entries.iter().map(|entry| entry.value);
+
+    if table.style == Style::Map {
+        return siblings(walk, values, Place::Other);
+    }
+
+    let like = alike(walk, values)
+        .filter(|(_, shared)| *shared == (0, Base::Variant))
         .map(|(value, _)| value);
 
     Form {
         like,
-        place: Place::of(table.style),
+        ..Form::fresh(Place::Struct)
     }
 }
 
@@ -96,7 +116,9 @@ pub(super) fn write<'v>(
     form: Form,
 ) -> Result<Written<'v>, FormatError> {
     let Some(like) = form.like else {
-        return fresh(walk, value, form.place);
+        let written = fresh(walk, value, form.place)?;
+
+        return Ok((0..form.somes).fold(written, |written, _| wrapped(written)));
     };
     let null = matches!(value, Value::Null);
     let written = match (Shape::of(walk, like), value) {
@@ -123,10 +145,12 @@ pub(super) fn write<'v>(
             table_like(walk, like, &table, value, entries)?
         }
         (Shape::Seq(items), Value::Seq(values)) => {
-            let likes = likes(walk, &items, values)?;
-            let form = |at: usize| Form {
-                like: likes.get(at).copied().flatten(),
-                ..form
+            let likes = likes(walk, &items, values, form.place)?;
+            let form = |at: usize| {
+                likes
+                    .get(at)
+                    .copied()
+                    .unwrap_or_else(|| Form::fresh(form.place))
             };
 
             Some(seq(walk, value, values, ("[", "]"), form)?)
@@ -165,7 +189,7 @@ fn table_like<'v>(
         let open = format!("{}(", walk.structure.name(like).unwrap_or_default());
         let form = |name: &str| Form {
             like: old(name),
-            place: Place::Struct,
+            ..Form::fresh(Place::Struct)
         };
 
         if entries.is_empty() {
@@ -181,12 +205,13 @@ fn table_like<'v>(
         .map(|entry| walk.layout.slice(entry.key.clone()))
         .collect::<Result<Vec<_>, _>>();
     let keys = walk.readable(keys)?;
-    let others = alike(walk, table.entries.iter().map(|entry| entry.value)).map(|(item, _)| item);
+    let others = siblings(
+        walk,
+        table.entries.iter().map(|entry| entry.value),
+        Place::Other,
+    );
     let key = |name: &str| map_key(name, &keys).or_else(|| map_key(name, &[]));
-    let form = |name: &str| Form {
-        like: old(name).or(others),
-        place: Place::Other,
-    };
+    let form = |name: &str| old(name).map_or(others, |old| Form::like(old, Place::Other));
 
     entries_text(walk, value, entries, ("{", "}"), key, form)
 }

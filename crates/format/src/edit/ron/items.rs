@@ -1,8 +1,9 @@
 //! Which old item a new item of a list is written like: only one that is certain, never one
 //! chosen by position.
 
-use super::alike::alike;
+use super::alike::siblings;
 use super::document::{AMBIGUOUS_ITEM, Walk};
+use super::form::{Form, Place};
 use super::locate::{Style, Value as Located};
 use super::read::read;
 use super::replace::holds;
@@ -10,19 +11,20 @@ use super::shape::Shape;
 use crate::FormatError;
 use crate::edit::Value;
 
-/// For each of `values`, the new items of a list, the old item among `items` to write it like.
+/// For each of `values`, the new items of a list held in `place`, the form to write it in.
 ///
-/// An old item that already holds the value gives its form, each old item once and in order;
-/// otherwise, when the old items are all written alike, they give theirs. Otherwise the value is
-/// written like nothing, which is refused when that would drop a name an old item carries, such
-/// as a variant's.
+/// An old item among `items` that already holds the value gives its form, each old item once and
+/// in order; otherwise the old items give the form they share (see [`siblings`]). Otherwise the
+/// value is written like nothing, which is refused when that would drop a name an old item
+/// carries, such as a variant's.
 pub(super) fn likes(
     walk: &Walk<'_>,
     items: &[Located],
     values: &[Value],
-) -> Result<Vec<Option<Located>>, FormatError> {
+    place: Place,
+) -> Result<Vec<Form>, FormatError> {
     let reads: Vec<Option<Value>> = items.iter().map(|item| old_read(walk, *item)).collect();
-    let shared = alike(walk, items.iter().copied()).map(|(item, _)| item);
+    let shared = siblings(walk, items.iter().copied(), place);
     let mut used = vec![false; items.len()];
     let mut likes = Vec::with_capacity(values.len());
 
@@ -42,13 +44,19 @@ pub(super) fn likes(
             *slot = true;
         }
 
-        let like = found.and_then(|at| items.get(at)).copied().or(shared);
+        if let Some(old) = found.and_then(|at| items.get(at)) {
+            likes.push(Form::like(*old, place));
 
-        if like.is_none() && items.iter().any(|item| carries_name(walk, *item)) {
+            continue;
+        }
+
+        let known = shared.like.is_some() || shared.somes > 0;
+
+        if !known && items.iter().any(|item| carries_name(walk, *item)) {
             return Err(walk.shape(AMBIGUOUS_ITEM));
         }
 
-        likes.push(like);
+        likes.push(shared);
     }
 
     Ok(likes)
@@ -64,7 +72,7 @@ fn old_read(walk: &Walk<'_>, item: Located) -> Option<Value> {
 
 /// Whether `item`, or anything inside it, is written with a name that a value written fresh
 /// would not have: a bare unit variant, a named tuple or a named struct.
-fn carries_name(walk: &Walk<'_>, item: Located) -> bool {
+pub(super) fn carries_name(walk: &Walk<'_>, item: Located) -> bool {
     match Shape::of(walk, item) {
         Shape::Variant(_) => true,
         Shape::Some(inner) => carries_name(walk, inner),

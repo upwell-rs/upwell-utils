@@ -43,11 +43,7 @@ pub(super) fn replacement<'v>(
 
     let range = walk.readable(walk.structure.span(old))?;
     let indent = walk.readable(walk.layout.indent(range.start))?;
-    let form = Form {
-        like: Some(old),
-        place,
-    };
-    let written = walk.write(value, form, indent)?;
+    let written = walk.write(value, Form::like(old, place), indent)?;
 
     Ok(Some(Replacement {
         range,
