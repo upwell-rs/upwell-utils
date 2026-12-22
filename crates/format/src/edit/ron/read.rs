@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::edit::Value;
+use crate::edit::value::same_float;
 
 /// The document in `text` as a tree. A map key is its text, a struct is a map, `Some(x)` is
 /// `x`, and a repeated key keeps its first position and its last value.
@@ -50,9 +51,7 @@ fn find<'d>(document: &'d Value, path: &[&str]) -> Option<&'d Value> {
 /// zero counts, and NaN is equal to NaN.
 fn same(left: &Value, right: &Value) -> bool {
     match (left, right) {
-        (Value::Float(left), Value::Float(right)) => {
-            left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
-        }
+        (Value::Float(left), Value::Float(right)) => same_float(*left, *right),
         (Value::Seq(left), Value::Seq(right)) => {
             left.len() == right.len() && left.iter().zip(right).all(|(l, r)| same(l, r))
         }

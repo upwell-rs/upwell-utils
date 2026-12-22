@@ -8,7 +8,7 @@ use super::splice::Splices;
 use super::write::render as written;
 use crate::FormatError;
 use crate::edit::Value;
-use crate::edit::check::root_replaced;
+use crate::edit::check::split_key;
 use crate::edit::tree::nest;
 use crate::{Format, Ron};
 
@@ -17,9 +17,7 @@ const INDENT: &str = "    ";
 
 /// The splices that set the walk's path to `value`, creating missing tables.
 pub(super) fn plan(walk: &Walk<'_>, value: &Value) -> Result<Splices, FormatError> {
-    let Some((last, parents)) = walk.path.split_last() else {
-        return Err(root_replaced(Ron::ID));
-    };
+    let (last, parents) = split_key(Ron::ID, walk.path)?;
     let Some(root) = walk.root()? else {
         return create(walk, &nest(walk.path, value));
     };

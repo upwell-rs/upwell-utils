@@ -6,7 +6,7 @@ use super::locate::{Malformed, Node, Structure, Table, Value as Located};
 use super::read::{holds, lacks, read};
 use super::splice::{Layout, Splices};
 use super::{remove, set};
-use crate::edit::check::{check_at, not_a_map, root_replaced, shape};
+use crate::edit::check::{not_a_map, shape, split_checked, split_key};
 use crate::edit::{Document, Edit, Value};
 use crate::{Format, FormatError, Location, Ron};
 
@@ -123,11 +123,7 @@ impl RonDocument {
 
 impl Document for RonDocument {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
-        check_at(Ron::ID, Ron::LIMITS, path, value)?;
-
-        if path.is_empty() {
-            return Err(root_replaced(Ron::ID));
-        }
+        split_checked(Ron::ID, Ron::LIMITS, path, value)?;
 
         self.edit(
             path,
@@ -138,9 +134,7 @@ impl Document for RonDocument {
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        if path.is_empty() {
-            return Err(root_replaced(Ron::ID));
-        }
+        split_key(Ron::ID, path)?;
 
         self.edit(path, remove::plan, |document| lacks(document, path))
     }
