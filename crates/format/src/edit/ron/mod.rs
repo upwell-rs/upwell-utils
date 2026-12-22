@@ -2,6 +2,7 @@
 //! value at a path as `ron` reads it, and splices of the text that keep every comment and every
 //! untouched byte.
 
+mod alike;
 mod document;
 mod form;
 mod items;

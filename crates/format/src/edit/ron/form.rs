@@ -16,11 +16,12 @@
 
 use std::borrow::Cow;
 
+use super::alike::alike;
 use super::document::{UNWRITABLE, Walk};
 use super::items::likes;
 use super::key::{field, map_key};
 use super::locate::{Style, Table, Value as Located};
-use super::shape::{Base, Shape, alike};
+use super::shape::{Base, Shape};
 use super::write::{char_literal, render, variant};
 use crate::FormatError;
 use crate::edit::Value;

@@ -5,8 +5,8 @@
 use serde::Deserialize;
 
 use super::support::int;
-use super::typed::{Field, set_typed};
-use crate::edit::testing::{segments, string};
+use super::typed::{Field, Mode, set_typed};
+use crate::edit::testing::{Op, applied, map, segments, string};
 use crate::edit::{Document, Edit, Value};
 use crate::{FormatErrorKind, Ron};
 
@@ -37,15 +37,20 @@ fn set_list(text: &str, items: &[(i128, i128)], expected: Vec<AB>) -> String {
 
 /// That setting `value` to the list `items` of `text` is refused, with the text unchanged.
 fn assert_refused(text: &str, items: &[(i128, i128)]) {
+    assert_value_refused(text, &pairs(items));
+}
+
+/// That setting `value` of `text` to `items` is refused, with the text unchanged.
+fn assert_value_refused(text: &str, items: &Value) {
     let mut document = Ron::open(text).expect("the document opens");
     let error = document
-        .set(&segments("value"), &pairs(items))
+        .set(&segments("value"), items)
         .expect_err("the item is refused");
 
-    assert_eq!(error.kind(), FormatErrorKind::Data, "{items:?}");
-    assert_eq!(error.path(), Some("value"), "{items:?}");
-    assert_eq!(error.reason(), Some(AMBIGUOUS), "{items:?}");
-    assert_eq!(document.finish().expect("the text"), text, "{items:?}");
+    assert_eq!(error.kind(), FormatErrorKind::Data, "{text}");
+    assert_eq!(error.path(), Some("value"), "{text}");
+    assert_eq!(error.reason(), Some(AMBIGUOUS), "{text}");
+    assert_eq!(document.finish().expect("the text"), text, "{text}");
 }
 
 const MIXED: &str = "(value: [A(1, 2), B(3, 4)])";
@@ -115,4 +120,77 @@ fn a_list_of_unit_variants_changes_in_their_shared_form() {
         set_typed("(value: [Fast, Slow])", "value", value, &expected),
         "(value: [\n    Off,\n    Fast,\n])"
     );
+}
+
+/// An enum of two struct variants.
+#[derive(Debug, PartialEq, Deserialize)]
+enum S {
+    Foo { x: u8 },
+    Bar { x: u8 },
+}
+
+/// `{x: x}`, what a struct of one field reads as.
+fn x(x: i128) -> Value {
+    map(vec![("x", int(x))])
+}
+
+#[test]
+fn struct_variants_with_different_names_are_not_alike() {
+    assert_value_refused("(value: [Foo(x: 1), Bar(x: 2)])", &Value::Seq(vec![x(3)]));
+}
+
+#[test]
+fn lists_whose_inner_names_differ_are_not_alike() {
+    let inner = Value::Seq(vec![Value::Seq(vec![nums(5, 6)])]);
+
+    assert_value_refused("(value: [[A(1, 2)], [B(3, 4)]])", &inner);
+}
+
+#[test]
+fn structs_whose_field_names_differ_are_not_alike() {
+    let items = Value::Seq(vec![map(vec![("m", nums(5, 6))])]);
+
+    assert_value_refused("(value: [(m: A(1, 2)), (m: B(3, 4))])", &items);
+}
+
+#[test]
+fn lists_alike_all_the_way_down_change_and_grow_in_that_form() {
+    let items = |at: i128| Value::Seq(vec![nums(at, at + 1)]);
+    let value = Value::Seq(vec![items(5), items(7), items(9)]);
+    let expected = Field {
+        value: vec![vec![AB::A(5, 6)], vec![AB::A(7, 8)], vec![AB::A(9, 10)]],
+    };
+    let written = set_typed("(value: [[A(1, 2)], [A(3, 4)]])", "value", value, &expected);
+
+    assert_eq!(written.matches("A(").count(), 3, "{written}");
+
+    let value = Value::Seq(vec![x(3), x(4), x(5)]);
+    let expected = Field {
+        value: vec![S::Foo { x: 3 }, S::Foo { x: 4 }, S::Foo { x: 5 }],
+    };
+    let written = set_typed("(value: [Foo(x: 1), Foo(x: 2)])", "value", value, &expected);
+
+    assert_eq!(written.matches("Foo(").count(), 3, "{written}");
+}
+
+#[test]
+fn lists_of_different_unit_variants_are_alike() {
+    let value = Value::Seq(vec![Value::Seq(vec![string("Slow")])]);
+    let expected = Field {
+        value: vec![vec![Mode::Slow]],
+    };
+
+    assert_eq!(
+        set_typed("(value: [[Fast], [Slow]])", "value", value, &expected),
+        "(value: [\n    [\n        Slow,\n    ],\n])"
+    );
+}
+
+#[test]
+fn a_new_map_entry_beside_different_struct_variants_is_not_written_as_one() {
+    let text = "(value: {\"a\": Foo(x: 1), \"b\": Bar(x: 2)})";
+    let written = applied::<Ron>(text, &[Op::Set("value.c", x(3))]);
+
+    assert_eq!(written.matches("Foo(").count(), 1, "{written}");
+    assert_eq!(written.matches("Bar(").count(), 1, "{written}");
 }

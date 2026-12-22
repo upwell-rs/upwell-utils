@@ -1,11 +1,12 @@
 //! Which old item a new item of a list is written like: only one that is certain, never one
 //! chosen by position.
 
+use super::alike::alike;
 use super::document::{AMBIGUOUS_ITEM, Walk};
 use super::locate::{Style, Value as Located};
 use super::read::read;
 use super::replace::holds;
-use super::shape::{Shape, alike};
+use super::shape::Shape;
 use crate::FormatError;
 use crate::edit::Value;
 

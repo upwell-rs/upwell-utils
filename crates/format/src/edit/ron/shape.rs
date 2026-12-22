@@ -65,7 +65,8 @@ pub(super) enum Base<'a> {
     None,
     Variant,
     Char,
-    Struct,
+    /// A struct, and its name.
+    Struct(Option<&'a str>),
     Map,
     Seq,
     /// A tuple, and its name.
@@ -74,7 +75,7 @@ pub(super) enum Base<'a> {
 }
 
 /// How `value` is written: as many `Some(…)` as it is inside, and what is inside them.
-fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
+pub(super) fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
     let mut somes = 0;
     let mut at = value;
 
@@ -89,12 +90,12 @@ fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
             Shape::None => Base::None,
             Shape::Variant(_) => Base::Variant,
             Shape::Char => Base::Char,
-            Shape::Table(table) if table.style == Style::Struct => Base::Struct,
+            Shape::Table(table) if table.style == Style::Struct => {
+                Base::Struct(walk.structure.name(at).map(unraw))
+            }
             Shape::Table(_) => Base::Map,
             Shape::Seq(_) => Base::Seq,
-            Shape::Tuple(name, _) => {
-                Base::Tuple(name.map(|name| name.strip_prefix("r#").unwrap_or(name)))
-            }
+            Shape::Tuple(name, _) => Base::Tuple(name.map(unraw)),
             Shape::Other => Base::Other,
         };
 
@@ -102,17 +103,7 @@ fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
     }
 }
 
-/// The first of `values` and how it is written, when they are all written alike; `None` when
-/// there are none or they differ.
-pub(super) fn alike<'a>(
-    walk: &Walk<'a>,
-    values: impl IntoIterator<Item = Located>,
-) -> Option<(Located, (usize, Base<'a>))> {
-    let mut values = values.into_iter();
-    let first = values.next()?;
-    let shared = signature(walk, first);
-
-    values
-        .all(|value| signature(walk, value) == shared)
-        .then_some((first, shared))
+/// `name` without its `r#`.
+fn unraw(name: &str) -> &str {
+    name.strip_prefix("r#").unwrap_or(name)
 }
