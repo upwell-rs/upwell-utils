@@ -247,6 +247,7 @@ fn msgpack_is_found_by_each_of_its_media_types() {
 
         assert_eq!(found, by_id);
     }
+
     assert!(by_id.is_some());
 }
 

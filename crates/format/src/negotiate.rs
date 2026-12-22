@@ -116,6 +116,7 @@ pub(crate) fn negotiate_offers<'a>(
             .find(|&index| !lenient(index))
             .or((len > 0).then_some(0));
     };
+
     let mut best: Option<(usize, (u16, bool))> = None;
 
     for index in 0..len {

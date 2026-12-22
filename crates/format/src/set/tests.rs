@@ -41,14 +41,14 @@ tagged_format!(Beta, "beta");
 type Pair = Cons<Alpha, Cons<Beta, Nil>>;
 
 #[test]
-fn find_matches_each_key_kind() {
+fn find_reader_matches_each_key_kind() {
     assert_eq!(Pair::find_reader(Key::Id("beta")), Some(1));
     assert_eq!(Pair::find_reader(Key::Extension("a")), Some(0));
     assert_eq!(Pair::find_reader(Key::MediaType("Text/Beta; q=1")), Some(1));
 }
 
 #[test]
-fn find_returns_the_first_claimant() {
+fn find_reader_returns_the_first_claimant() {
     assert_eq!(Pair::find_reader(Key::Extension("shared")), Some(0));
     assert_eq!(Pair::find_reader(Key::MediaType("text/shared")), Some(0));
     assert_eq!(
@@ -59,7 +59,7 @@ fn find_returns_the_first_claimant() {
 }
 
 #[test]
-fn find_misses_return_none() {
+fn find_reader_misses_return_none() {
     assert_eq!(Pair::find_reader(Key::Id("gamma")), None);
     assert_eq!(Pair::find_reader(Key::Extension("A")), None);
     assert_eq!(Nil::find_reader(Key::Id("alpha")), None);

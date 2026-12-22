@@ -68,10 +68,14 @@ fn location_of_offset_counts_characters() {
     );
 }
 
+/// The `serde_json` error for the truncated input `{`.
+fn truncated_json_error() -> serde_json::Error {
+    serde_json::from_slice::<serde_json::Value>(b"{").expect_err("truncated JSON should not parse")
+}
+
 #[test]
 fn without_source_drops_the_source() {
-    let parse = serde_json::from_slice::<serde_json::Value>(b"{")
-        .expect_err("truncated JSON should not parse");
+    let parse = truncated_json_error();
     let error = FormatError::syntax(JSON).with_source(parse);
 
     assert!(error.source().is_some());
@@ -80,8 +84,7 @@ fn without_source_drops_the_source() {
 
 #[test]
 fn with_boxed_source_keeps_the_source() {
-    let parse = serde_json::from_slice::<serde_json::Value>(b"{")
-        .expect_err("truncated JSON should not parse");
+    let parse = truncated_json_error();
     let error = FormatError::syntax(JSON).with_boxed_source(Box::new(parse));
 
     assert!(error.source().is_some());

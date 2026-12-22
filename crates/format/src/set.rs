@@ -8,7 +8,7 @@
 use std::marker::PhantomData;
 
 use crate::negotiate::negotiate_offers;
-use crate::{Decode, Encode, Format, FormatError, FormatId, Key, Limits, media_type_matches};
+use crate::{Decode, Encode, Format, FormatError, FormatId, Key, Limits};
 
 /// The id reported when an index names no member of a set.
 const NO_FORMAT: FormatId = FormatId::new("unknown");
@@ -20,13 +20,21 @@ pub(crate) fn out_of_range<S: FormatSet + ?Sized>() -> FormatError {
 
 /// Whether the format at `index` in set `S` claims `key`.
 fn claims<S: FormatSet + ?Sized>(index: usize, key: Key<'_>) -> bool {
-    match key {
-        Key::Id(id) => S::id(index).is_some_and(|found| found.as_str() == id),
-        Key::Extension(extension) => S::extensions(index).contains(&extension),
-        Key::MediaType(media_type) => S::media_types(index)
-            .iter()
-            .any(|candidate| media_type_matches(candidate, media_type)),
-    }
+    S::id(index)
+        .is_some_and(|id| key.claimed_by(id.as_str(), S::extensions(index), S::media_types(index)))
+}
+
+/// The index of the first format in set `S` that claims `key` and is `preferred`, or else of the
+/// first that claims it.
+fn first_claimant<S: FormatSet + ?Sized>(
+    key: Key<'_>,
+    preferred: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let claimants = || (0..S::LEN).filter(|&index| claims::<S>(index, key));
+
+    claimants()
+        .find(|&index| preferred(index))
+        .or_else(|| claimants().next())
 }
 
 /// The media types the member at `index` of set `S` is offered for in negotiation: all of them
@@ -68,22 +76,14 @@ pub trait FormatSet: 'static {
     /// else the first format claiming it. Whatever the strict formats read, it reads too.
     #[must_use]
     fn find_reader(key: Key<'_>) -> Option<usize> {
-        let claimants = || (0..Self::LEN).filter(|&index| claims::<Self>(index, key));
-
-        claimants()
-            .find(|&index| Self::lenient(index))
-            .or_else(|| claimants().next())
+        first_claimant::<Self>(key, Self::lenient)
     }
 
     /// The index of the format that should write `key`: the first format claiming it that is not
     /// lenient, or else the first format claiming it. The output is the strictest form available.
     #[must_use]
     fn find_writer(key: Key<'_>) -> Option<usize> {
-        let claimants = || (0..Self::LEN).filter(|&index| claims::<Self>(index, key));
-
-        claimants()
-            .find(|&index| !Self::lenient(index))
-            .or_else(|| claimants().next())
+        first_claimant::<Self>(key, |index| !Self::lenient(index))
     }
 
     /// The index of the format to write for an `Accept` header, or `None` when the set is empty

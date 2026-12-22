@@ -36,7 +36,8 @@ enabled_chain!(crate::Nil;
 );
 
 /// Every format whose feature is on, in the order `SonicJson`, `Json`, `Json5`, `Toml`, `Yaml`,
-/// `Ron`, `Postcard`, `Form`, `Cbor`, `MessagePack`, `Xml`, as a [`Cons`](crate::Cons) list ending in [`Nil`](crate::Nil).
+/// `Ron`, `Postcard`, `Form`, `Cbor`, `MessagePack`, `Xml`, as a [`Cons`](crate::Cons) list
+/// ending in [`Nil`](crate::Nil).
 ///
 /// With none on, it is `Nil`. An earlier format wins a [`Key`](crate::Key) that a later one
 /// also claims, unless leniency decides: [`find_reader`](crate::FormatSet::find_reader) prefers
