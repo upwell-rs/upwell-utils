@@ -20,8 +20,8 @@ pub(super) enum Shape<'a> {
     Table(Table),
     /// A `[…]` list, and its items.
     Seq(Vec<Located>),
-    /// A `(…)` tuple of at least one item and no `key:`, and its items.
-    Tuple(Vec<Located>),
+    /// A `(…)` or `Name(…)` tuple of at least one item and no `key:`: its name and its items.
+    Tuple(Option<&'a str>, Vec<Located>),
     /// Anything else.
     Other,
 }
@@ -51,7 +51,7 @@ impl<'a> Shape<'a> {
             None => match structure.node(value) {
                 Ok(Node::Table(table)) => Self::Table(table),
                 _ => match structure.items(value, "(") {
-                    Some(items) if !items.is_empty() => Self::Tuple(items),
+                    Some(items) if !items.is_empty() => Self::Tuple(structure.name(value), items),
                     _ => Self::Other,
                 },
             },
@@ -61,19 +61,20 @@ impl<'a> Shape<'a> {
 
 /// What a value is under its `Some(…)`s, for telling whether siblings are alike.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Base {
+pub(super) enum Base<'a> {
     None,
     Variant,
     Char,
     Struct,
     Map,
     Seq,
-    Tuple,
+    /// A tuple, and its name.
+    Tuple(Option<&'a str>),
     Other,
 }
 
 /// How `value` is written: as many `Some(…)` as it is inside, and what is inside them.
-fn signature(walk: &Walk<'_>, value: Located) -> (usize, Base) {
+fn signature<'a>(walk: &Walk<'a>, value: Located) -> (usize, Base<'a>) {
     let mut somes = 0;
     let mut at = value;
 
@@ -91,7 +92,7 @@ fn signature(walk: &Walk<'_>, value: Located) -> (usize, Base) {
             Shape::Table(table) if table.style == Style::Struct => Base::Struct,
             Shape::Table(_) => Base::Map,
             Shape::Seq(_) => Base::Seq,
-            Shape::Tuple(_) => Base::Tuple,
+            Shape::Tuple(name, _) => Base::Tuple(name),
             Shape::Other => Base::Other,
         };
 
@@ -101,10 +102,10 @@ fn signature(walk: &Walk<'_>, value: Located) -> (usize, Base) {
 
 /// The first of `values` and how it is written, when they are all written alike; `None` when
 /// there are none or they differ.
-pub(super) fn alike(
-    walk: &Walk<'_>,
+pub(super) fn alike<'a>(
+    walk: &Walk<'a>,
     values: impl IntoIterator<Item = Located>,
-) -> Option<(Located, (usize, Base))> {
+) -> Option<(Located, (usize, Base<'a>))> {
     let mut values = values.into_iter();
     let first = values.next()?;
     let shared = signature(walk, first);

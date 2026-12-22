@@ -128,13 +128,14 @@ pub(super) fn write<'v>(
                 ..form
             })?)
         }
-        (Shape::Tuple(items), Value::Seq(values)) if items.len() == values.len() => {
+        (Shape::Tuple(name, items), Value::Seq(values)) if items.len() == values.len() => {
+            let open = format!("{}(", name.unwrap_or_default());
             let form = |at: usize| Form {
                 like: items.get(at).copied(),
                 ..form
             };
 
-            Some(seq(walk, value, values, ("(", ")"), form)?)
+            Some(seq(walk, value, values, (&open, ")"), form)?)
         }
         _ => None,
     };

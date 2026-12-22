@@ -210,13 +210,13 @@ impl<'a> Structure<'a> {
             .flatten()
     }
 
-    /// The items of `value` when it is opened by `open`, `[` for a sequence or `(` for a tuple.
+    /// The items of `value` when it is opened by `open`, `[` for a sequence or `(` for a tuple,
+    /// which may follow a name.
     pub(super) fn items(&self, value: Value, open: &str) -> Option<Vec<Value>> {
-        let first = value.first;
+        let named = open == "(" && self.kind(value.first) == Some(Kind::Ident);
+        let first = value.first.after(usize::from(named));
 
-        if !self.is(first, Kind::Open, open) {
-            return None;
-        }
+        self.is(first, Kind::Open, open).then_some(())?;
 
         let close = self.closing(first).ok()?;
         let mut items = Vec::new();

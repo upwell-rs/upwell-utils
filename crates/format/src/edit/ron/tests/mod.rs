@@ -6,6 +6,7 @@ mod generated;
 mod held;
 mod keys;
 mod lex;
+mod named;
 mod open;
 mod remove;
 mod set;

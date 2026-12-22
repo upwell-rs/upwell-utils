@@ -89,7 +89,7 @@ fn holds(walk: &Walk<'_>, shape: &Shape<'_>, read: &Value, value: &Value) -> boo
                                 .is_some_and(|entry| within(entry.value, read, value))
                     })
         }
-        (Shape::Seq(items) | Shape::Tuple(items), Value::Seq(reads), Value::Seq(values)) => {
+        (Shape::Seq(items) | Shape::Tuple(_, items), Value::Seq(reads), Value::Seq(values)) => {
             items.len() == reads.len()
                 && reads.len() == values.len()
                 && items
