@@ -22,8 +22,9 @@ pub(super) fn alike<'a>(
         .then(|| (first, signature(walk, first)))
 }
 
-/// How a new value among `siblings` is written, held in `place`: like the first when they are
-/// all written alike all the way down; as an anonymous struct, `(x: 5)`, inside the same
+/// How a new value among `siblings` is written, held in `place`, where a bare `None` gives no
+/// form when any sibling is something else: like the first when they are all written alike all
+/// the way down; as an anonymous struct, `(x: 5)`, inside the same
 /// `Some(…)`s, with each field like that field in the siblings that have it (see [`Kin`]), when
 /// they are all anonymous structs that differ in their fields; and like nothing otherwise.
 pub(super) fn siblings(
@@ -31,7 +32,7 @@ pub(super) fn siblings(
     siblings: impl IntoIterator<Item = Located>,
     place: Place,
 ) -> Form {
-    let siblings: Vec<Located> = siblings.into_iter().collect();
+    let siblings = formed(walk, siblings.into_iter().collect());
 
     if let Some((like, _)) = alike(walk, siblings.iter().copied()) {
         return Form::like(like, place);
@@ -47,6 +48,18 @@ pub(super) fn siblings(
         },
         None => Form::fresh(place),
     }
+}
+
+/// `values` without the bare `None`s, which say only that a value is optional, unless nothing
+/// else is left.
+fn formed(walk: &Walk<'_>, values: Vec<Located>) -> Vec<Located> {
+    let some: Vec<Located> = values
+        .iter()
+        .copied()
+        .filter(|value| !matches!(Shape::of(walk, *value), Shape::None))
+        .collect();
+
+    if some.is_empty() { values } else { some }
 }
 
 /// How many `Some(…)`s all of `values` are inside, when they are anonymous structs under as many.

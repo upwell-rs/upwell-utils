@@ -264,3 +264,82 @@ fn a_null_list_item_beside_somes_of_kin_with_names_is_none() {
 
     set_typed(text, "value", value, &expected);
 }
+
+/// A map of anonymous structs whose `y` is `None` in one and `Some` in the other.
+const NONE_KIN: &str = "(value: {\"a\": (x: 1, y: None), \"b\": (x: 2, y: Some(3))})";
+
+/// `a` and `b` of [`NONE_KIN`], and `c`.
+fn none_kin(c: Xy) -> Field<BTreeMap<String, Xy>> {
+    Field {
+        value: BTreeMap::from([
+            ("a".to_string(), xy(1, None)),
+            ("b".to_string(), xy(2, Some(3))),
+            ("c".to_string(), c),
+        ]),
+    }
+}
+
+#[test]
+fn a_new_map_entry_writes_a_field_like_its_kin_that_are_not_none() {
+    let written = set_typed(
+        NONE_KIN,
+        "value.c",
+        x_y(5, Some(6)),
+        &none_kin(xy(5, Some(6))),
+    );
+
+    assert!(written.contains("y: Some(6)"), "{written}");
+}
+
+#[test]
+fn a_new_map_entry_writes_a_null_field_beside_none_and_some_as_none() {
+    let value = map(vec![("x", int(5)), ("y", Value::Null)]);
+    let written = set_typed(NONE_KIN, "value.c", value, &none_kin(xy(5, None)));
+
+    assert!(written.contains("y: None"), "{written}");
+}
+
+#[test]
+fn a_new_list_item_writes_a_field_like_its_kin_that_are_not_none() {
+    let text = "(value: [(x: 1, y: None), (x: 2, y: Some(3))])";
+    let first = map(vec![("x", int(1)), ("y", Value::Null)]);
+    let value = Value::Seq(vec![first, x_y(2, Some(3)), x_y(5, Some(6))]);
+    let expected = Field {
+        value: vec![xy(1, None), xy(2, Some(3)), xy(5, Some(6))],
+    };
+    let written = set_typed(text, "value", value, &expected);
+
+    assert!(written.contains("y: Some(6)"), "{written}");
+}
+
+#[test]
+fn a_new_list_item_beside_a_none_item_is_written_like_the_others() {
+    let text = "(value: [Some((x: 1)), None])";
+    let value = Value::Seq(vec![x_y(1, None), Value::Null, x_y(5, None)]);
+    let expected = Field {
+        value: vec![Some(X { x: 1 }), None, Some(X { x: 5 })],
+    };
+    let written = set_typed(text, "value", value, &expected);
+
+    assert!(written.contains("Some((\n"), "{written}");
+}
+
+/// A struct of one field, `x`.
+#[derive(Debug, PartialEq, Deserialize)]
+struct X {
+    x: u8,
+}
+
+#[test]
+fn a_new_list_item_is_refused_when_its_kin_that_are_not_none_name_a_field_differently() {
+    let text = "(value: [(x: 1, m: None), (x: 2, m: Some(A(1, 2))), (x: 3, m: Some(B(3, 4)))])";
+    let pair = |a: i128, b: i128| Value::Seq(vec![int(a), int(b)]);
+    let value = Value::Seq(vec![
+        map(vec![("x", int(1)), ("m", Value::Null)]),
+        map(vec![("x", int(2)), ("m", pair(1, 2))]),
+        map(vec![("x", int(3)), ("m", pair(3, 4))]),
+        named_m(),
+    ]);
+
+    assert_value_refused(text, &value);
+}
