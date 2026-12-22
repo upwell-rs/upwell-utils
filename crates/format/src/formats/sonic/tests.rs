@@ -42,11 +42,12 @@ fn sonic_json_wrong_type_is_a_data_error() {
 #[cfg(feature = "json")]
 #[test]
 fn sonic_json_locates_a_syntax_error_where_json_does() {
+    use crate::formats::testing::decode_failure;
+
     let input = b"{\"a\": 1,\n  x}";
 
     let sonic = decode_error::<SonicJson, Point>(input, FormatErrorKind::Syntax);
-    let json =
-        <crate::Json as Decode<Point>>::decode(input).expect_err("the input does not decode");
+    let json = decode_failure::<crate::Json, Point>(input);
 
     assert_eq!(sonic.location(), json.location());
 }

@@ -167,6 +167,7 @@ pub(crate) fn split_key<'p, 'k>(
 /// # Errors
 ///
 /// Returns the error of [`check_at`], else the one of [`split_key`].
+#[allow(dead_code, reason = "only the layout-keeping editors use it")]
 pub(crate) fn split_checked<'p, 'k>(
     format: FormatId,
     limits: Limits,

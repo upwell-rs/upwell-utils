@@ -3,7 +3,7 @@
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 
 /// A self-describing value an edit writes: what any `Serialize` value becomes through
-/// [`to_value`].
+/// [`to_value`](super::to_value).
 ///
 /// It serializes as the matching serde data type (an integer as the narrowest of `i64`, `u64`
 /// and `i128` that holds it) and deserializes from any self-describing format. A map keeps its
@@ -80,6 +80,7 @@ fn serialize_int<S: Serializer>(value: i128, serializer: S) -> Result<S::Ok, S::
 
 /// Whether `left` and `right` are the same float: the sign of zero counts, and NaN is equal to
 /// NaN.
+#[cfg(any(feature = "toml", feature = "ron"))]
 pub(crate) fn same_float(left: f64, right: f64) -> bool {
     left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }

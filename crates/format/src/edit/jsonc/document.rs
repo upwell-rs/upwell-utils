@@ -10,7 +10,7 @@ use crate::edit::{Document, Value, tree};
 use crate::{FormatError, Location};
 
 /// A JSON, sonic-rs JSON or JSON5 document open for editing, as each of those formats'
-/// [`Edit`] opens it.
+/// [`Edit`](crate::edit::Edit) opens it.
 ///
 /// The text opens with comments, unquoted and single-quoted keys, trailing commas and the other
 /// JSON5 extensions allowed, whatever the format, and everything an edit does not touch is

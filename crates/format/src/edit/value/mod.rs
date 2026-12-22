@@ -9,6 +9,8 @@ mod visitor;
 mod writers;
 
 pub use model::Value;
-pub(crate) use model::{insert, same_float};
+pub(crate) use model::insert;
+#[cfg(any(feature = "toml", feature = "ron"))]
+pub(crate) use model::same_float;
 pub use serializer::to_value;
 pub(crate) use serializer::to_value_at;

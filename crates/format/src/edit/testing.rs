@@ -1,5 +1,9 @@
 //! Test-only editing formats that log the edits they receive, and the fixtures the editors'
 //! tests share: values, key paths and the replay of edits through a format's editor.
+#![allow(
+    dead_code,
+    reason = "each feature combination uses a different part of the fixtures"
+)]
 
 use std::marker::PhantomData;
 
