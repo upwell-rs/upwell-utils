@@ -20,7 +20,7 @@ jobs:
   quality:
     name: Format, Clippy, and documentation
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -34,6 +34,8 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      # The benches are built, never run: CI does not gate on timings.
+      - run: cargo bench --no-run --workspace --all-features --locked
 
   format-features:
     name: upwell-format (${{ matrix.name }})
