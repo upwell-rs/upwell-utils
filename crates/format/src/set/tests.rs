@@ -310,3 +310,38 @@ fn an_out_of_range_error_names_the_first_format_of_the_set() {
         assert_eq!(error.format(), Alpha::ID);
     }
 }
+
+/// A hand-written set of one format that lists an extension and a media type but has no id.
+struct Anonymous;
+
+impl FormatSet for Anonymous {
+    const LEN: usize = 1;
+
+    fn id(_index: usize) -> Option<FormatId> {
+        None
+    }
+
+    fn extensions(_index: usize) -> &'static [&'static str] {
+        &["anon"]
+    }
+
+    fn media_types(_index: usize) -> &'static [&'static str] {
+        &["text/anon"]
+    }
+
+    fn limits(_index: usize) -> Option<Limits> {
+        Some(Limits::ANY)
+    }
+
+    fn lenient(_index: usize) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_format_without_an_id_is_not_found_by_extension_or_media_type() {
+    for key in [Key::Extension("anon"), Key::MediaType("text/anon")] {
+        assert_eq!(Anonymous::find_reader(key), None);
+        assert_eq!(Anonymous::find_writer(key), None);
+    }
+}

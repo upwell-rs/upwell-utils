@@ -71,8 +71,7 @@ fn xml_writes_floats_with_no_fraction_as_integers() {
 fn xml_deep_nesting_is_syntax() {
     let input = format!("<root>{}{}</root>", "<a>".repeat(200), "</a>".repeat(200));
 
-    let error = <Xml as Decode<serde_json::Value>>::decode(input.as_bytes())
-        .expect_err("200 levels is past quick-xml's limit");
+    let error = decode_failure::<Xml, serde_json::Value>(input.as_bytes());
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.reason(), Some("nesting is too deep"));

@@ -15,6 +15,8 @@ mod edits;
 #[cfg(any(feature = "json", feature = "json5", feature = "sonic-rs"))]
 mod jsonc;
 mod rewrite;
+#[cfg(feature = "ron")]
+mod ron;
 mod set;
 #[cfg(test)]
 mod testing;
@@ -30,6 +32,8 @@ pub use edits::Edits;
 #[cfg(any(feature = "json", feature = "json5", feature = "sonic-rs"))]
 pub use jsonc::JsonDocument;
 pub use rewrite::Rewrite;
+#[cfg(feature = "ron")]
+pub use ron::RonDocument;
 pub use set::EditSet;
 #[cfg(feature = "toml")]
 pub use toml::TomlDocument;

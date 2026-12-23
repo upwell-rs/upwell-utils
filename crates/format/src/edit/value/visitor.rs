@@ -12,7 +12,8 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-/// The visitor that reads any self-describing value into a [`Value`].
+/// The visitor that reads any self-describing value into a [`Value`]: bytes as a sequence of
+/// integers, and `Some(x)` as `x`.
 struct ValueVisitor;
 
 impl<'de> Visitor<'de> for ValueVisitor {
@@ -60,6 +61,12 @@ impl<'de> Visitor<'de> for ValueVisitor {
         Ok(Value::Str(value))
     }
 
+    fn visit_bytes<E>(self, value: &[u8]) -> Result<Value, E> {
+        let items = value.iter().map(|byte| Value::Int(i128::from(*byte)));
+
+        Ok(Value::Seq(items.collect()))
+    }
+
     fn visit_unit<E>(self) -> Result<Value, E> {
         Ok(Value::Null)
     }
@@ -100,7 +107,8 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 }
 
-/// A map key: a string, or a scalar in its natural text (RON and YAML allow non-string keys).
+/// A map key: a string, or a scalar in its natural text (RON and YAML allow non-string keys),
+/// seen through `Some(…)`.
 struct Key(String);
 
 impl<'de> Deserialize<'de> for Key {
@@ -112,7 +120,7 @@ impl<'de> Deserialize<'de> for Key {
 /// The visitor that reads a map key into a [`Key`].
 struct KeyVisitor;
 
-impl Visitor<'_> for KeyVisitor {
+impl<'de> Visitor<'de> for KeyVisitor {
     type Value = Key;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -145,5 +153,9 @@ impl Visitor<'_> for KeyVisitor {
 
     fn visit_string<E>(self, value: String) -> Result<Key, E> {
         Ok(Key(value))
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Key, D::Error> {
+        Key::deserialize(deserializer)
     }
 }
