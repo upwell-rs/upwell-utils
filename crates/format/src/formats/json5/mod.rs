@@ -7,3 +7,5 @@ mod tests;
 mod tree;
 
 pub use codec::Json5;
+#[cfg(feature = "edit")]
+pub(crate) use depth::MAX_DEPTH;

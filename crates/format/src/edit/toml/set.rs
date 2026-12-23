@@ -3,22 +3,15 @@
 
 use std::ops::Range;
 
-use toml_edit::Value as TomlValue;
-
-use super::super::check::{Fault, not_a_map};
+use super::super::check::{Fault, UNVERIFIED, not_a_map};
 use super::super::{Value, tree};
 use super::inline;
 use super::layout::{Layout, Shape};
-use super::render::{Style, header_text, inline as inline_value, pair_text, table_text};
+use super::render::{Style, header_text, pair_text, table_text};
 use super::replace;
 use super::splice::{Change, Insert, Splice};
 use super::statement::{Line, Step, keys};
-use super::verify::value_holds;
 use crate::{Format, FormatError, Toml};
-
-/// The reason for an edit the editor could not write into the document. The edit is refused
-/// and the document stays as it was.
-pub(super) const UNWRITABLE: &str = "the edit cannot be written into the document";
 
 /// Why an edit is refused.
 pub(super) enum Refusal {
@@ -42,7 +35,7 @@ impl Refusal {
         match self {
             Self::NotAMap => not_a_map(Toml::ID, path),
             Self::Fault(fault) => fault.into_error(Toml::ID, path),
-            Self::Unwritable => Fault::new(UNWRITABLE).into_error(Toml::ID, path),
+            Self::Unwritable => Fault::new(UNVERIFIED).into_error(Toml::ID, path),
         }
     }
 }
@@ -86,58 +79,34 @@ pub(super) fn set(
 /// What setting the value at `path` to `value` changes: nothing when it holds `value`, the
 /// entries that differ for a map set onto an inline table, else the value.
 fn set_value(layout: &Layout<'_>, path: &[Step<'_>], value: &Value) -> Result<Change, Refusal> {
-    let (span, mut old) = parse_value(layout, path)?;
+    let (span, old) = value_text(layout, path)?;
+    let text = inline::set_value(old, value)?;
 
-    if value_holds(&old, value) {
-        return Ok(Change::Lines(Splice::new(layout.line_count())));
-    }
-
-    if let (Some(table), Value::Map(entries)) = (old.as_inline_table_mut(), value) {
-        inline::merge(table, entries)?;
-
-        return Ok(Change::Value {
-            span,
-            text: old.to_string(),
-        });
-    }
-
-    Ok(Change::Value {
-        span,
-        text: inline_value(value)?.to_string(),
-    })
+    Ok(Change::Value { span, text })
 }
 
-/// What a set of `rest` below the inline table at `at` to `value` changes: the inline table,
-/// written again with its spacing.
+/// What a set of `rest` below the inline table at `at` to `value` changes.
 fn set_inline(
     layout: &Layout<'_>,
     at: &[Step<'_>],
     rest: &[&str],
     value: &Value,
 ) -> Result<Change, Refusal> {
-    let (span, mut edited) = parse_value(layout, at)?;
+    let (span, table) = value_text(layout, at)?;
+    let text = inline::set(table, rest, value)?;
 
-    inline::set(&mut edited, rest, value)?;
-
-    Ok(Change::Value {
-        span,
-        text: edited.to_string(),
-    })
+    Ok(Change::Value { span, text })
 }
 
-/// The place of the value at `at` and the value parsed from it, for an edit inside it.
-pub(super) fn parse_value(
-    layout: &Layout<'_>,
+/// The place of the value at `at` and its text, for an edit inside it.
+pub(super) fn value_text<'t>(
+    layout: &'t Layout<'_>,
     at: &[Step<'_>],
-) -> Result<(Range<usize>, TomlValue), Refusal> {
+) -> Result<(Range<usize>, &'t str), Refusal> {
     let span = layout.value_span(at).ok_or(Refusal::Unwritable)?;
-    let parsed = layout
-        .text()
-        .get(span.clone())
-        .and_then(|text| text.parse::<TomlValue>().ok())
-        .ok_or(Refusal::Unwritable)?;
+    let text = layout.text().get(span.clone()).ok_or(Refusal::Unwritable)?;
 
-    Ok((span, parsed))
+    Ok((span, text))
 }
 
 /// What adding `key` = `value` to the table at `table`, which does not hold `key`, changes. A

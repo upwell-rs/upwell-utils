@@ -39,7 +39,7 @@ pub trait Edit: Format {
     /// # Errors
     ///
     /// Returns a [`FormatError`] of kind `Syntax` when `text` is not well formed in the format,
-    /// with no source.
+    /// and of kind `Data` when it is but the editor cannot edit it, with no source.
     fn open(text: &str) -> Result<Self::Document, FormatError>;
 }
 
@@ -53,7 +53,12 @@ pub trait Document {
     /// # Errors
     ///
     /// Returns a [`FormatError`] of kind `Data`, with the path and a fixed reason, when a parent
-    /// of the key is not a map, when `path` is empty, or when the format cannot hold `value`.
+    /// of the key is not a map, when `path` is empty, or when the format cannot hold `value`. The
+    /// crate's editors also refuse an edit nested deeper than one of the crate's own formats
+    /// reads, or for TOML deeper than 80 levels, the path included; the depth of a format outside
+    /// the crate is not checked. An editor also refuses a
+    /// path it cannot edit without doubt, such as one through or onto a key that occurs more
+    /// than once in its map; its own docs list them.
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError>;
 
     /// Removes the node at `path`. `false` when it was absent.
@@ -61,7 +66,8 @@ pub trait Document {
     /// # Errors
     ///
     /// Returns a [`FormatError`] of kind `Data`, with the path and a fixed reason, when the
-    /// document cannot remove the node.
+    /// document cannot remove the node, for example because a key on the path occurs more than
+    /// once in its map.
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError>;
 
     /// The edited text.

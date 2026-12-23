@@ -5,7 +5,7 @@ use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
 
 use super::dialect::Dialect;
 use super::names::NameStyle;
-use crate::edit::check::{not_a_map, split_checked, split_key};
+use crate::edit::check::{not_a_map, single, split_checked, split_key};
 use crate::edit::{Document, Value, tree};
 use crate::{FormatError, Location};
 
@@ -22,6 +22,9 @@ use crate::{FormatError, Location};
 /// What an edit writes is the format's: JSON writes strict JSON, with quoted keys and no
 /// non-finite float, and JSON5 writes a new key without quotes, or in single quotes, when the
 /// object's first key is written that way.
+///
+/// A path through or onto a key that occurs more than once in its object is a `Data` error, for a
+/// set and for a removal. The rest of such a document can be edited.
 pub struct JsonDocument {
     root: CstRootNode,
     dialect: &'static Dialect,
@@ -55,6 +58,24 @@ impl JsonDocument {
             Some(_) => self.root.object_value(),
             None => Some(self.root.object_value_or_set()),
         }
+    }
+
+    /// The property of `object` named `segment`, a key of `path`, or `None` when it has none. A
+    /// `Data` error when it has more than one.
+    fn property(
+        &self,
+        object: &CstObject,
+        segment: &str,
+        path: &[&str],
+    ) -> Result<Option<CstObjectProp>, FormatError> {
+        let named = object.properties().into_iter().filter(|property| {
+            property
+                .name()
+                .and_then(|name| name.decoded_value().ok())
+                .is_some_and(|name| name == segment)
+        });
+
+        single(self.dialect.format, path, named)
     }
 
     /// Adds `key` with `value` as the last property of `object`, its keys to be written in the
@@ -94,7 +115,7 @@ impl Document for JsonDocument {
         let mut object = self.root_object().ok_or_else(|| not_a_map(format, path))?;
 
         for (depth, segment) in parents.iter().enumerate() {
-            let Some(property) = object.get(segment) else {
+            let Some(property) = self.property(&object, segment, path)? else {
                 self.append(&object, segment, &tree::nest(&path[depth + 1..], value));
 
                 return Ok(());
@@ -105,7 +126,7 @@ impl Document for JsonDocument {
                 .ok_or_else(|| not_a_map(format, path))?;
         }
 
-        match object.get(last) {
+        match self.property(&object, last, path)? {
             Some(property) => property.set_value(input(value)),
             None => self.append(&object, last, value),
         }
@@ -120,8 +141,8 @@ impl Document for JsonDocument {
         };
 
         for segment in parents {
-            let Some(child) = object
-                .get(segment)
+            let Some(child) = self
+                .property(&object, segment, path)?
                 .and_then(|property| property.object_value())
             else {
                 return Ok(false);
@@ -130,7 +151,7 @@ impl Document for JsonDocument {
             object = child;
         }
 
-        let Some(property) = object.get(last) else {
+        let Some(property) = self.property(&object, last, path)? else {
             return Ok(false);
         };
 

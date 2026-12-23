@@ -6,6 +6,10 @@ use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use super::{Value, insert};
 
+/// The reason for a map with two different keys, such as `1` and `"1"`, that are the same text:
+/// one of their entries would be lost.
+pub(crate) const KEYS_COLLIDE: &str = "two different keys of a map read as the same string";
+
 impl<'de> Deserialize<'de> for Value {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(ValueVisitor)
@@ -97,10 +101,18 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-        let mut entries = Vec::with_capacity(map.size_hint().unwrap_or(0).min(4096));
+        let mut entries: Vec<(String, Value)> =
+            Vec::with_capacity(map.size_hint().unwrap_or(0).min(4096));
+        let mut sources = Vec::with_capacity(entries.capacity());
 
-        while let Some((Key(key), item)) = map.next_entry()? {
-            insert(&mut entries, key, item);
+        while let Some((Key { text, source }, item)) = map.next_entry()? {
+            match insert(&mut entries, text, item) {
+                Some(index) if sources[index] != source => {
+                    return Err(de::Error::custom(KEYS_COLLIDE));
+                }
+                Some(_) => {}
+                None => sources.push(source),
+            }
         }
 
         Ok(Value::Map(entries))
@@ -109,7 +121,44 @@ impl<'de> Visitor<'de> for ValueVisitor {
 
 /// A map key: a string, or a scalar in its natural text (RON and YAML allow non-string keys),
 /// seen through `Some(…)`.
-struct Key(String);
+struct Key {
+    text: String,
+    source: KeySource,
+}
+
+/// What a key was before it became text. Two keys with the same text are the same key only when
+/// they have the same source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KeySource {
+    kind: KeyKind,
+    /// How many `Some(…)` the key was inside.
+    somes: usize,
+}
+
+/// The type of a key, or of what is inside its `Some(…)`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyKind {
+    /// A boolean.
+    Bool,
+    /// An integer.
+    Int,
+    /// A float.
+    Float,
+    /// A character.
+    Char,
+    /// A string.
+    Str,
+}
+
+impl Key {
+    /// The key of `kind` that reads as `text`, outside any `Some(…)`.
+    fn new(kind: KeyKind, text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            source: KeySource { kind, somes: 0 },
+        }
+    }
+}
 
 impl<'de> Deserialize<'de> for Key {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -128,34 +177,38 @@ impl<'de> Visitor<'de> for KeyVisitor {
     }
 
     fn visit_bool<E>(self, value: bool) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Bool, value.to_string()))
     }
 
     fn visit_i64<E>(self, value: i64) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Int, value.to_string()))
     }
 
     fn visit_u64<E>(self, value: u64) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Int, value.to_string()))
     }
 
     fn visit_f64<E>(self, value: f64) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Float, value.to_string()))
     }
 
     fn visit_char<E>(self, value: char) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Char, value.to_string()))
     }
 
     fn visit_str<E>(self, value: &str) -> Result<Key, E> {
-        Ok(Key(value.to_string()))
+        Ok(Key::new(KeyKind::Str, value))
     }
 
     fn visit_string<E>(self, value: String) -> Result<Key, E> {
-        Ok(Key(value))
+        Ok(Key::new(KeyKind::Str, value))
     }
 
     fn visit_some<D: Deserializer<'de>>(self, deserializer: D) -> Result<Key, D::Error> {
-        Key::deserialize(deserializer)
+        let mut key = Key::deserialize(deserializer)?;
+
+        key.source.somes += 1;
+
+        Ok(key)
     }
 }

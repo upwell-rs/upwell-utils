@@ -107,3 +107,13 @@ fn undo_drops_the_last_edit() {
     assert!(!edits.undo());
     assert_eq!(edits.set_paths().count(), 0);
 }
+
+#[test]
+fn an_empty_first_key_keeps_its_separator_in_the_error_path() {
+    let mut edits = Edits::new();
+    let error = edits
+        .set(&["", "b"], &u128::MAX)
+        .expect_err("u128::MAX does not fit");
+
+    assert_eq!(error.path(), Some(".b"));
+}

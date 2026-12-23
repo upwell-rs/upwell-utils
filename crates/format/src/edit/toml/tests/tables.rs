@@ -2,11 +2,10 @@
 
 use std::error::Error;
 
-use super::super::set::UNWRITABLE;
 use super::super::splice::{Change, Insert, Splice};
 use super::super::verify::{holds, lacks};
 use super::support::{FILE, edited, value_at};
-use crate::edit::check::NOT_A_MAP;
+use crate::edit::check::{NOT_A_MAP, UNVERIFIED};
 use crate::edit::testing::{Op, map, set_error, string};
 use crate::edit::{Document, Edit, Value};
 use crate::{FormatErrorKind, Toml};
@@ -298,7 +297,27 @@ fn an_edit_whose_change_writes_into_another_table_is_refused() {
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.path(), Some("a.z"));
-    assert_eq!(error.reason(), Some(UNWRITABLE));
+    assert_eq!(error.reason(), Some(UNVERIFIED));
     assert!(error.source().is_none());
     assert_eq!(document.finish().expect("the document writes"), source);
+}
+
+#[test]
+fn the_space_before_the_brace_follows_the_last_entry_of_an_inline_table() {
+    let one = "x = { a.b = 1 }\n";
+    let two = "x = { a.b = 1, c = 2 }\n";
+    let deep = "x = { c = 1, a.b.d = 1 }\n";
+    let int = |int| Value::Int(int);
+
+    assert_eq!(edited(one, vec![Op::Set("x.c", int(2))]), two);
+    assert_eq!(edited(two, vec![Op::Remove("x.c")]), one);
+    assert_eq!(
+        edited(deep, vec![Op::Set("x.z", int(2))]),
+        "x = { c = 1, a.b.d = 1, z = 2 }\n"
+    );
+    assert_eq!(edited(deep, vec![Op::Remove("x.a")]), "x = { c = 1 }\n");
+    assert_eq!(
+        edited("x = {a.b=1}\n", vec![Op::Set("x.c", int(2))]),
+        "x = {a.b=1, c = 2}\n"
+    );
 }

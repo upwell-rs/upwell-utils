@@ -2,6 +2,7 @@
 //! their names: the editor reads them through a copy of the text that quotes each one.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use ron::error::{Position, SpannedError};
 
@@ -16,6 +17,23 @@ struct Frame {
     map: bool,
     /// Whether the next identifier is a map key, or the inside of a `Some(…)` of one.
     key: bool,
+    /// Where a key in it is.
+    place: Place,
+}
+
+/// Where a map key is: keys with the same name at the same place are the same path segment.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct Place {
+    /// The index of the token that opens the map.
+    map: usize,
+    /// How many `Some(…)` the key is inside.
+    somes: usize,
+}
+
+/// A map key that is a string or a unit variant's name, bare or inside `Some(…)`.
+struct NamedKey {
+    token: Token,
+    place: Place,
 }
 
 /// The document's text with every unit variant map key quoted, and where it grew.
@@ -30,7 +48,13 @@ impl<'a> Named<'a> {
     /// written as the string of that name. A text that does not lex is kept as it is.
     pub(super) fn new(text: &'a str) -> Self {
         let keys = lex(text)
-            .map(|tokens| unit_keys(text, &tokens))
+            .map(|tokens| {
+                named_keys(text, &tokens)
+                    .into_iter()
+                    .map(|key| key.token)
+                    .filter(|token| token.kind == Kind::Ident)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
 
         if keys.is_empty() {
@@ -67,24 +91,64 @@ impl<'a> Named<'a> {
     }
 }
 
-/// The identifiers of `tokens` that are map keys naming a unit variant: in a map's key
-/// position, bare or inside `Some(…)`, not a keyword, and not followed by a bracket.
-fn unit_keys(text: &str, tokens: &[Token]) -> Vec<Token> {
+/// The first key of a map in `tokens` that is a unit variant's name while an earlier key of that
+/// map is a string of the same name, or the other way around. Quoting the names hides the
+/// difference from the reader.
+pub(super) fn collision(text: &str, tokens: &[Token]) -> Option<Token> {
+    let mut kinds = HashMap::new();
+
+    named_keys(text, tokens)
+        .into_iter()
+        .find(|NamedKey { token, place }| {
+            let word = text.get(token.span()).unwrap_or_default();
+            let name = match token.kind {
+                Kind::Ident => Some(unraw(word).to_string()),
+                _ => ron::from_str(word).ok(),
+            };
+
+            name.is_some_and(|name| {
+                *kinds.entry((*place, name)).or_insert(token.kind) != token.kind
+            })
+        })
+        .map(|key| key.token)
+}
+
+/// The name of the identifier `word`, raw (`r#type`) or not.
+fn unraw(word: &str) -> &str {
+    word.strip_prefix("r#").unwrap_or(word)
+}
+
+/// The keys of the maps in `tokens` that are strings, or identifiers naming a unit variant: in a
+/// map's key position, bare or inside `Some(…)`, not a keyword, and not followed by a bracket.
+fn named_keys(text: &str, tokens: &[Token]) -> Vec<NamedKey> {
     let mut frames: Vec<Frame> = Vec::new();
     let mut keys = Vec::new();
     let mut after_some = false;
 
     for (index, token) in tokens.iter().enumerate() {
         let word = text.get(token.span()).unwrap_or_default();
+        let place = frames.last().map(|frame| frame.place).unwrap_or_default();
         let in_key = frames.last().is_some_and(|frame| frame.key);
         let opens = tokens
             .get(index + 1)
             .is_some_and(|next| next.kind == Kind::Open);
 
         match token.kind {
+            Kind::Open if word == "{" => frames.push(Frame {
+                map: true,
+                key: true,
+                place: Place {
+                    map: index,
+                    somes: 0,
+                },
+            }),
             Kind::Open => frames.push(Frame {
-                map: word == "{",
-                key: word == "{" || (after_some && word == "("),
+                map: false,
+                key: after_some && word == "(",
+                place: Place {
+                    somes: place.somes + 1,
+                    ..place
+                },
             }),
             Kind::Close => {
                 frames.pop();
@@ -94,7 +158,14 @@ fn unit_keys(text: &str, tokens: &[Token]) -> Vec<Token> {
                     frame.key = token.kind == Kind::Comma;
                 }
             }
-            Kind::Ident if in_key && !opens && !KEYWORDS.contains(&word) => keys.push(*token),
+            Kind::Str if in_key => keys.push(NamedKey {
+                token: *token,
+                place,
+            }),
+            Kind::Ident if in_key && !opens && !KEYWORDS.contains(&word) => keys.push(NamedKey {
+                token: *token,
+                place,
+            }),
             _ => {}
         }
 
@@ -112,7 +183,7 @@ fn quote<'a>(text: &str, keys: &[Token]) -> Named<'a> {
 
     for key in keys {
         let name = text.get(key.span()).unwrap_or_default();
-        let string = ron::to_string(name.strip_prefix("r#").unwrap_or(name)).unwrap_or_default();
+        let string = ron::to_string(unraw(name)).unwrap_or_default();
 
         quoted.push_str(text.get(at..key.start).unwrap_or_default());
         quoted.push_str(&string);

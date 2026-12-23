@@ -4,11 +4,13 @@
 use super::form::{Form, Written, write};
 use super::lex::{LexError, lex};
 use super::locate::{Malformed, Node, Structure, Table, Value as Located};
+use super::names::collision;
 use super::read::{holds, lacks, read};
 use super::set::Expected;
 use super::splice::{Layout, Splices};
 use super::{remove, set};
-use crate::edit::check::{not_a_map, shape, split_checked, split_key};
+use crate::edit::check::{UNVERIFIED, not_a_map, shape, split_checked, split_key};
+use crate::edit::value::KEYS_COLLIDE;
 use crate::edit::{Document, Edit, Value};
 use crate::{Format, FormatError, Location, Ron};
 
@@ -40,9 +42,6 @@ pub(super) const UNWRITABLE: &str = "the RON writer cannot write the value";
 pub(super) const AMBIGUOUS_ITEM: &str =
     "cannot tell which variant or type name to write for a list item";
 
-/// The reason for an edit whose text does not read as the edit.
-const UNVERIFIED: &str = "the edit cannot be written into the document";
-
 impl Edit for Ron {
     type Document = RonDocument;
 
@@ -59,8 +58,10 @@ impl Edit for Ron {
 /// booleans, characters, unit variant names, any of them inside `Some(…)`) is written as one
 /// more of that type, and a key that type cannot hold is a `Data` error. A map key naming a unit
 /// variant is a path segment by that name; a document with a map key that is not a string, a
-/// scalar or a unit variant name does not open. Removing a key deletes its entry and separator.
-/// A value set to what it already holds keeps its text, comparing floats by their bits.
+/// scalar or a unit variant name, or with two different keys that are the same path segment (`1`
+/// and `1.0`, or `Fast` and `"Fast"`), does not open. A repeated key is edited where `ron` reads
+/// it, at its last entry, and removed with every entry. Removing a key deletes its entry and
+/// separator. A value set to what it already holds keeps its text, comparing floats by their bits.
 ///
 /// Values are written so that what read the file as its types reads them too. A value replacing
 /// another is written in the old one's form: inside its `Some(…)`, as `Some(…)` over `None`, as
@@ -104,6 +105,12 @@ impl RonDocument {
 
         if !matches!(root, Ok(None)) {
             parse(text)?;
+        }
+
+        if let Some(key) = collision(text, &tokens) {
+            return Err(FormatError::data(Ron::ID)
+                .with_reason(KEYS_COLLIDE)
+                .with_location(Location::of_offset(text.as_bytes(), key.start)));
         }
 
         if root.is_err() {
@@ -271,14 +278,18 @@ fn unreadable(path: &[&str]) -> FormatError {
 
 /// Checks that `text` reads as the tree the editor checks edits against: a syntax error where
 /// `ron` finds it in `text` when it is not RON, and a `Data` error when it is RON with a map
-/// key no path can name.
+/// key no path can name, or two that one path would name.
 fn parse(text: &str) -> Result<(), FormatError> {
     let Err(unread) = read(text) else {
         return Ok(());
     };
+    let reason = match &unread.code {
+        ron::Error::Message(message) if message == KEYS_COLLIDE => KEYS_COLLIDE,
+        _ => MAP_KEY,
+    };
     let error = match ron::from_str::<ron::Value>(text) {
         Ok(_) => FormatError::data(Ron::ID)
-            .with_reason(MAP_KEY)
+            .with_reason(reason)
             .located(Ron::location(&unread)),
         Err(error) => FormatError::syntax(Ron::ID)
             .with_reason(SYNTAX)

@@ -1,9 +1,11 @@
 //! The YAML editor: each edit changes only its own text, keeps comments and layout, and leaves
 //! alone what an alias may read.
 
-use crate::edit::testing::{Op, applied, set_error, string};
+use crate::edit::testing::{
+    Op, applied, assert_refused, assert_repeated_keys_are_refused, set_error, string,
+};
 use crate::edit::{Document, Edit, Value};
-use crate::{FormatErrorKind, Yaml};
+use crate::{FormatErrorKind, Location, Yaml};
 
 const FILE: &str = "# Settings for the app.
 
@@ -233,4 +235,70 @@ fn a_file_with_more_than_one_document_is_refused() {
         error.reason(),
         Some("the YAML editor edits a file with one document")
     );
+}
+
+#[test]
+fn an_alias_without_an_anchor_before_it_is_a_syntax_error() {
+    let cases = [
+        ("a: *missing\n", (1, 4)),
+        ("a: *b\nb: &b 1\n", (1, 4)),
+        ("# *x\na:\n  - *x\n", (3, 5)),
+        ("%YAML 1.2\n---\na: [*m]\n", (3, 5)),
+        ("*x : 1\n", (1, 1)),
+    ];
+
+    for (text, (line, column)) in cases {
+        let Err(error) = Yaml::open(text) else {
+            panic!("{text:?} has an undefined alias");
+        };
+
+        assert_eq!(error.kind(), FormatErrorKind::Syntax, "{text:?}");
+        assert_eq!(error.location(), Location::new(line, column), "{text:?}");
+        assert_eq!(
+            error.reason(),
+            Some("an alias has no anchor before it"),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn defined_aliases_and_text_that_looks_like_one_open() {
+    let texts = [
+        ANCHORED,
+        "a: &x-y_1 {k: 1}\nb:\n  <<: *x-y_1\n",
+        "&k a: 1\n*k : 2\n",
+        "a: [&q 1, *q]\n",
+        "a: !t &z 1\nb: *z\n",
+        "a: &n\nb: *n\n",
+        "a: |\n  *not\n  x\n",
+        "a: x\n  *not\n",
+        "a: \"x\n  *no\"\n",
+        "a: '*no' # *no\nb: 2 *b\n",
+    ];
+
+    for text in texts {
+        let document = Yaml::open(text).expect("valid YAML");
+
+        assert_eq!(document.finish().expect("writes"), text);
+    }
+}
+
+#[test]
+fn a_tagged_root_is_not_edited() {
+    for text in [
+        "!Config\na: 1\n",
+        "--- !Config {a: 1}\n",
+        "&r !Config\na: 1\n",
+        "!Config &r\na: 1\n",
+    ] {
+        for path in ["a", "b.c"] {
+            assert_refused::<Yaml>(text, path, "the path runs through a tagged node");
+        }
+    }
+}
+
+#[test]
+fn a_repeated_key_is_not_edited_and_the_rest_is() {
+    assert_repeated_keys_are_refused::<Yaml>("a: 1\n'a': 2\nm: {x: 1}\nm: {x: 2}\nz: 1\n");
 }

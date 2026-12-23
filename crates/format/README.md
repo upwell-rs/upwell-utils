@@ -295,7 +295,13 @@ The `edit` feature adds the module `edit`, which writes changes back into a docu
 
 Every editor error is a `FormatError` with the key path, a fixed reason and no source, so it never
 quotes the document. A value a format cannot hold, by its `LIMITS`, is refused before it is
-written.
+written, and so is one nested deeper than one of the crate's own formats reads (for TOML, deeper
+than 80 levels, the path included, which is less than its reader takes in some shapes). The depth
+of a `Format` from outside the crate is not checked. `YamlDocument` refuses to edit a document
+whose aliases read as far more than its text. `JsonDocument` and `YamlDocument`
+refuse to edit through or onto a key that occurs more than once in its map, and `YamlDocument` a
+map with an alias as a key; the rest of such a document can be edited. `RonDocument` and `Rewrite`
+do not open a document with two different keys that read as the same string.
 
 ```rust
 # #[cfg(all(feature = "edit", feature = "json"))]
