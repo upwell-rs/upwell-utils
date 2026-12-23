@@ -4,11 +4,11 @@
 //! where they are. An array of tables set to tables keeps the tables it has and is resized.
 
 use super::super::Value;
-use super::layout::{Layout, Shape};
-use super::render::{Style, element_text, entry_table_text, pair_text, table_text};
-use super::set::{Refusal, dotted_entry};
+use super::layout::{Layout, Shape, StatementId};
+use super::render::{Style, element_text, header_text, pair_text, table_text};
+use super::set::{Refusal, dotted_entry, header_pair_text};
 use super::splice::{Change, Insert, Splice};
-use super::statement::{StatementId, Step, child, keys};
+use super::statement::{Line, Step, child, keys};
 
 /// What setting `key` of the table at `table`, a table or an array of tables of shape `old`, to
 /// `value` changes, when [`merge`](super::merge) does not merge `value` into it.
@@ -76,8 +76,7 @@ fn to_value(
 
     match shape {
         Shape::Implicit => {
-            let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
-            let text = entry_table_text(&keys(parents), name, key, value)?;
+            let text = header_text(table, Some((key, value)))?;
 
             layout.swap_statement(anchor, text, splice);
 
@@ -85,10 +84,14 @@ fn to_value(
         }
         Shape::Dotted => {
             let (line, text) = dotted_entry(layout, table, key, value)?;
-            let moved = format!("{}{text}", layout.attached_text(anchor));
 
-            layout.drop_statement(anchor, splice);
-            splice.insert(line, Insert::plain(moved));
+            move_statement(
+                layout,
+                anchor,
+                &text,
+                |moved| (line, Insert::plain(moved)),
+                splice,
+            );
 
             Ok(())
         }
@@ -109,20 +112,33 @@ fn into_table(
 ) -> Result<(), Refusal> {
     let ((key, _), table) = path.split_last().ok_or(Refusal::Unwritable)?;
     let shape = layout.shape(table).ok_or(Refusal::Unwritable)?;
-    let spacing = layout.sibling_spacing(table, shape);
-    let text = pair_text(&spacing, &[key], value, Style::Header)?;
+    let text = header_pair_text(layout, table, shape, key, value)?;
 
     if layout.pair_fits_at(table, anchor, &layout.mark(under)) {
         layout.swap_statement(anchor, text, splice);
     } else {
-        let moved = format!("{}{text}", layout.attached_text(anchor));
-        let (line, insert) = layout.pair_slot(table, moved);
+        let place = |moved| layout.pair_slot(table, moved);
 
-        layout.drop_statement(anchor, splice);
-        splice.insert(line, insert);
+        move_statement(layout, anchor, &text, place, splice);
     }
 
     Ok(())
+}
+
+/// Deletes statement `anchor` and writes `text`, with the comments right above `anchor`, where
+/// `place` puts it.
+fn move_statement(
+    layout: &Layout<'_>,
+    anchor: StatementId,
+    text: &str,
+    place: impl FnOnce(String) -> (Line, Insert),
+    splice: &mut Splice,
+) {
+    let moved = format!("{}{text}", layout.attached_text(anchor));
+    let (line, insert) = place(moved);
+
+    layout.drop_statement(anchor, splice);
+    splice.insert(line, insert);
 }
 
 /// What resizing the array of tables at `path`, of `count` tables, to the tables `items`

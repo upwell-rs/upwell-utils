@@ -3,7 +3,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::check::{check_at, not_a_map, root_replaced};
+use super::check::{check_at, not_a_map, split_key};
 use super::{Document, Value, tree};
 use crate::{Decode, Encode, Format, FormatError, Pretty};
 
@@ -58,19 +58,14 @@ where
     W: Encode<Value>,
 {
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
-        if path.is_empty() {
-            return Err(root_replaced(F::ID));
-        }
-
+        split_key(F::ID, path)?;
         check_at(F::ID, F::LIMITS, path, value)?;
 
         tree::set(&mut self.tree, path, value.clone()).map_err(|_| not_a_map(F::ID, path))
     }
 
     fn remove(&mut self, path: &[&str]) -> Result<bool, FormatError> {
-        if path.is_empty() {
-            return Err(root_replaced(F::ID));
-        }
+        split_key(F::ID, path)?;
 
         Ok(tree::remove(&mut self.tree, path))
     }

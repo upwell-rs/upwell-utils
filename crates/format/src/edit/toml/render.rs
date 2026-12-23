@@ -5,13 +5,9 @@ use toml_edit::{
 };
 
 use super::super::Value;
-use super::super::check::Fault;
-
-/// The reason for a null, which the limits refuse first.
-const NULL: &str = "the format has no null";
-
-/// The reason for an integer outside `i64`, which the limits refuse first.
-const INT_OUT_OF_RANGE: &str = "the integer is outside the format's range (i64)";
+use super::super::check::{Fault, INT_OUT_OF_I64, NULL};
+use super::set::Refusal;
+use super::statement::{Step, keys};
 
 /// How a table that holds a new table writes it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,6 +110,21 @@ pub(super) fn entry_table_text(
     Ok(document_text(parents, name, Item::Table(table)))
 }
 
+/// The text that writes the header of the headerless `table`, which lies in the tables of its
+/// path: with `entry`, a key and its value, as the table's only entry, else with none.
+pub(super) fn header_text(
+    table: &[Step<'_>],
+    entry: Option<(&str, &Value)>,
+) -> Result<String, Refusal> {
+    let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
+    let parents = keys(parents);
+
+    Ok(match entry {
+        Some((key, value)) => entry_table_text(&parents, name, key, value)?,
+        None => table_text(&parents, name, &[])?,
+    })
+}
+
 /// The text of one table `entries` of the array of tables at `parents` and `key`: its
 /// `[[header]]` line, then its entries and sub-tables.
 pub(super) fn element_text(
@@ -150,7 +161,7 @@ pub(super) fn inline(value: &Value) -> Result<TomlValue, Fault> {
         Value::Null => return Err(Fault::new(NULL)),
         Value::Bool(boolean) => TomlValue::from(*boolean),
         Value::Int(int) => {
-            let int = i64::try_from(*int).map_err(|_| Fault::new(INT_OUT_OF_RANGE))?;
+            let int = i64::try_from(*int).map_err(|_| Fault::new(INT_OUT_OF_I64))?;
 
             TomlValue::from(int)
         }

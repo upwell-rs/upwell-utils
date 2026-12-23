@@ -9,7 +9,7 @@ use super::super::check::{Fault, not_a_map};
 use super::super::{Value, tree};
 use super::inline;
 use super::layout::{Layout, Shape};
-use super::render::{Style, entry_table_text, inline as inline_value, pair_text, table_text};
+use super::render::{Style, header_text, inline as inline_value, pair_text, table_text};
 use super::replace;
 use super::splice::{Change, Insert, Splice};
 use super::statement::{Line, Step, keys};
@@ -165,20 +165,18 @@ fn insert(
             splice.insert(layout.end_of(table), Insert::plain(text).spaced_before());
         }
         (Shape::Implicit, _) => {
-            let ((name, _), parents) = table.split_last().ok_or(Refusal::Unwritable)?;
             let first = layout
                 .under(table)
                 .first()
                 .copied()
                 .ok_or(Refusal::Unwritable)?;
-            let text = entry_table_text(&keys(parents), name, key, value)?;
+            let text = header_text(table, Some((key, value)))?;
             let insert = Insert::plain(text).spaced_before().spaced_after();
 
             splice.insert(layout.prefix(first).attached.start, insert);
         }
         _ => {
-            let spacing = layout.sibling_spacing(table, shape);
-            let text = pair_text(&spacing, &[key], value, Style::Header)?;
+            let text = header_pair_text(layout, table, shape, key, value)?;
             let (line, insert) = layout.pair_slot(table, text);
 
             splice.insert(line, insert);
@@ -186,6 +184,20 @@ fn insert(
     }
 
     Ok(Change::Lines(splice))
+}
+
+/// The line that writes `key` = `value` in the root or the `[header]` table at `table`, of
+/// `shape`, spaced like the last key-value entry of that table.
+pub(super) fn header_pair_text(
+    layout: &Layout<'_>,
+    table: &[Step<'_>],
+    shape: Shape,
+    key: &str,
+    value: &Value,
+) -> Result<String, Refusal> {
+    let spacing = layout.sibling_spacing(table, shape);
+
+    Ok(pair_text(&spacing, &[key], value, Style::Header)?)
 }
 
 /// The lines that write `key` = `value` in the dotted table at `table`, and the line they go

@@ -1,3 +1,6 @@
+//! The check of a value against a format's limits and the shape errors: each names its path and
+//! a fixed reason, and none quotes a value.
+
 use std::error::Error;
 
 use super::{check_at, not_a_map, root_replaced};

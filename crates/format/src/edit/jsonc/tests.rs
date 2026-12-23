@@ -1,4 +1,8 @@
+//! The JSON-family editor: each format keeps comments and layout, writes what it can hold, and
+//! refuses what it cannot, with the path of the offending node.
+
 use crate::FormatErrorKind;
+use crate::edit::testing::{segments, set_error, string};
 use crate::edit::{Document, Edit, Value};
 
 #[cfg(any(feature = "json", feature = "sonic-rs"))]
@@ -25,14 +29,6 @@ const JSON5: &str = r#"// Settings for the app.
 }
 "#;
 
-fn string(text: &str) -> Value {
-    Value::Str(text.to_string())
-}
-
-fn segments(path: &str) -> Vec<&str> {
-    path.split('.').collect()
-}
-
 fn sets<F: Edit>(text: &str, edits: &[(&str, Value)]) -> String {
     let mut document = F::open(text).expect("the fixture opens");
 
@@ -57,14 +53,6 @@ fn removes<F: Edit>(text: &str, paths: &[&str]) -> String {
     }
 
     document.finish().expect("the document writes")
-}
-
-fn set_error<F: Edit>(text: &str, path: &str, value: &Value) -> crate::FormatError {
-    let mut document = F::open(text).expect("the fixture opens");
-
-    document
-        .set(&segments(path), value)
-        .expect_err("the set is refused")
 }
 
 #[cfg(any(feature = "json", feature = "sonic-rs"))]
@@ -99,16 +87,23 @@ fn assert_refuses_what_it_cannot_hold<F: Edit>() {
     let not_a_map = set_error::<F>(JSON, "hosts.first", &string("x"));
     let root = set_error::<F>("[1]", "a", &string("x"));
     let nan = set_error::<F>(JSON, "ratio", &Value::Float(f64::NAN));
-    let infinite = set_error::<F>(JSON, "server.ratio", &Value::Float(f64::INFINITY));
 
     assert_eq!(not_a_map.kind(), FormatErrorKind::Data);
     assert_eq!(not_a_map.path(), Some("hosts.first"));
     assert_eq!(root.kind(), FormatErrorKind::Data);
     assert_eq!(root.path(), Some("a"));
     assert_eq!(nan.path(), Some("ratio"));
-    assert_eq!(infinite.path(), Some("server.ratio"));
-    assert!(infinite.reason().is_some());
-    assert!(std::error::Error::source(&infinite).is_none());
+}
+
+/// An infinite float is refused with its path, a reason and no source.
+#[cfg(any(feature = "json", feature = "sonic-rs"))]
+fn assert_refuses_infinity<F: Edit>() {
+    let error = set_error::<F>(JSON, "server.ratio", &Value::Float(f64::INFINITY));
+
+    assert_eq!(error.path(), Some("server.ratio"));
+    assert_eq!(error.format(), F::ID);
+    assert!(error.reason().is_some());
+    assert!(std::error::Error::source(&error).is_none());
 }
 
 #[cfg(feature = "json")]
@@ -142,10 +137,7 @@ mod json {
 
     #[test]
     fn setting_infinity_is_an_error_with_the_path() {
-        let error = set_error::<Json>(JSON, "server.ratio", &Value::Float(f64::INFINITY));
-
-        assert_eq!(error.path(), Some("server.ratio"));
-        assert_eq!(error.format(), <Json as crate::Format>::ID);
+        assert_refuses_infinity::<Json>();
     }
 
     #[test]
@@ -210,6 +202,11 @@ mod sonic {
     #[test]
     fn refuses_what_it_cannot_hold() {
         assert_refuses_what_it_cannot_hold::<SonicJson>();
+    }
+
+    #[test]
+    fn setting_infinity_is_an_error_with_the_path() {
+        assert_refuses_infinity::<SonicJson>();
     }
 }
 

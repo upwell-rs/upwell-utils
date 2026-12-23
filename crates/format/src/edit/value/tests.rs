@@ -1,3 +1,6 @@
+//! `Value` and `to_value`: what a serde value becomes, the errors it can fail with, and the
+//! serde impls of `Value` itself.
+
 use std::collections::BTreeMap;
 use std::error::Error;
 
@@ -6,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Value, to_value};
 use crate::FormatErrorKind;
+use crate::edit::testing::{map, string};
 
+/// A server's settings, a struct whose fields are of different kinds.
 #[derive(Serialize)]
 struct Server {
     host: String,
@@ -17,27 +22,16 @@ struct Server {
     limit: Limit,
 }
 
+/// A unit-variant enum, which becomes the name of its variant.
 #[derive(Serialize)]
 enum Mode {
     Fast,
 }
 
+/// A newtype-variant enum, which becomes a one-entry map from its variant to its content.
 #[derive(Serialize)]
 enum Limit {
     Bytes(u64),
-}
-
-fn str(text: &str) -> Value {
-    Value::Str(text.to_string())
-}
-
-fn map(entries: &[(&str, Value)]) -> Value {
-    Value::Map(
-        entries
-            .iter()
-            .map(|(key, value)| ((*key).to_string(), value.clone()))
-            .collect(),
-    )
 }
 
 #[test]
@@ -55,13 +49,13 @@ fn a_struct_becomes_a_map_in_field_order() {
 
     assert_eq!(
         value,
-        map(&[
-            ("host", str("localhost")),
+        map(vec![
+            ("host", string("localhost")),
             ("port", Value::Int(8080)),
-            ("tags", Value::Seq(vec![str("a"), str("b")])),
+            ("tags", Value::Seq(vec![string("a"), string("b")])),
             ("backup", Value::Null),
-            ("mode", str("Fast")),
-            ("limit", map(&[("Bytes", Value::Int(64))])),
+            ("mode", string("Fast")),
+            ("limit", map(vec![("Bytes", Value::Int(64))])),
         ])
     );
 }
@@ -130,7 +124,7 @@ impl Serialize for Repeated {
 
 #[test]
 fn a_repeated_key_keeps_its_first_position_and_last_value() {
-    let expected = map(&[("a", Value::Int(3)), ("b", Value::Int(2))]);
+    let expected = map(vec![("a", Value::Int(3)), ("b", Value::Int(2))]);
 
     let serialized = to_value(&Repeated).expect("a map converts");
     let deserialized: Value =
@@ -142,12 +136,12 @@ fn a_repeated_key_keeps_its_first_position_and_last_value() {
 
 #[test]
 fn a_value_round_trips_through_json() {
-    let value = map(&[
+    let value = map(vec![
         ("null", Value::Null),
         ("big", Value::Int(i128::from(u64::MAX))),
         ("negative", Value::Int(-3)),
         ("float", Value::Float(1.5)),
-        ("list", Value::Seq(vec![Value::Bool(true), str("x")])),
+        ("list", Value::Seq(vec![Value::Bool(true), string("x")])),
     ]);
 
     let text = serde_json::to_string(&value).expect("the value writes");
@@ -158,6 +152,7 @@ fn a_value_round_trips_through_json() {
     assert_eq!(to_value(&value).expect("a value converts"), value);
 }
 
+/// A map that writes a value before any key.
 struct ValueWithoutKey;
 
 impl Serialize for ValueWithoutKey {

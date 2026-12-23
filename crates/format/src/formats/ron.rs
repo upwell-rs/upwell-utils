@@ -6,7 +6,7 @@ mod tests;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_at, data_from, syntax_at};
+use crate::formats::support::{data_at, data_from, syntax_at, utf8};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// RON: `.ron`, with no media type.
@@ -34,13 +34,7 @@ impl<T: Serialize + ?Sized> Encode<T> for Ron {
 
 impl<T: DeserializeOwned> Decode<T> for Ron {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        let text = std::str::from_utf8(bytes).map_err(|e| {
-            syntax_at(
-                Self::ID,
-                Some(Location::of_offset(bytes, e.valid_up_to())),
-                e,
-            )
-        })?;
+        let text = utf8(Self::ID, bytes)?;
 
         ron::from_str(text).map_err(|e| {
             let location = Location::new(e.span.start.line, e.span.start.col);

@@ -25,10 +25,16 @@ impl Key<'_> {
     /// Whether format `F` claims this key.
     #[must_use]
     pub fn matches<F: Format>(&self) -> bool {
+        self.claimed_by(F::ID.as_str(), F::EXTENSIONS, F::MEDIA_TYPES)
+    }
+
+    /// Whether a format with this `id`, these `extensions` and these `media_types` claims the
+    /// key.
+    pub(crate) fn claimed_by(&self, id: &str, extensions: &[&str], media_types: &[&str]) -> bool {
         match *self {
-            Key::Id(id) => F::ID.as_str() == id,
-            Key::Extension(extension) => F::EXTENSIONS.contains(&extension),
-            Key::MediaType(media_type) => F::MEDIA_TYPES
+            Key::Id(found) => id == found,
+            Key::Extension(extension) => extensions.contains(&extension),
+            Key::MediaType(media_type) => media_types
                 .iter()
                 .any(|candidate| media_type_matches(candidate, media_type)),
         }

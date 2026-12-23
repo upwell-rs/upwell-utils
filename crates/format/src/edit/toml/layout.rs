@@ -6,7 +6,7 @@ use std::ops::Range;
 use toml_edit::{Document, Item, Table, Value as TomlValue};
 
 use super::render::Spacing;
-use super::statement::{Kind, Line, Marked, Statement, StatementId, Step, each};
+use super::statement::{Kind, Line, Marked, Statement, Step, each};
 
 /// What a node of the document is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,6 +25,23 @@ pub(super) enum Shape {
     Tables(usize),
     /// Any other value.
     Value,
+}
+
+/// A statement of a layout: its place in source order. Only the layout makes one, for a
+/// statement it holds, so an id is never out of range of the layout that gave it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct StatementId(usize);
+
+impl StatementId {
+    /// The statement at `index` in source order.
+    const fn new(index: usize) -> Self {
+        Self(index)
+    }
+
+    /// Its place in source order.
+    pub(super) const fn index(self) -> usize {
+        self.0
+    }
 }
 
 /// Which lines above a statement belong to it.
@@ -129,20 +146,10 @@ impl<'d> Layout<'d> {
             return self.table(path).map(|_| Shape::Header);
         }
 
-        let Some(item) = self.item(path) else {
-            return path.is_empty().then_some(Shape::Root);
-        };
-        let shape = match item {
-            Item::Table(table) if table.is_dotted() => Shape::Dotted,
-            Item::Table(table) if table.is_implicit() => Shape::Implicit,
-            Item::Table(_) => Shape::Header,
-            Item::Value(TomlValue::InlineTable(_)) => Shape::Inline,
-            Item::Value(_) => Shape::Value,
-            Item::ArrayOfTables(array) => Shape::Tables(array.len()),
-            Item::None => return None,
-        };
-
-        Some(shape)
+        match self.item(path) {
+            Some(item) => item_shape(item),
+            None => path.is_empty().then_some(Shape::Root),
+        }
     }
 
     /// The number of entries of the table at `path`.
@@ -342,6 +349,19 @@ impl<'d> Layout<'d> {
                 .partition_point(|&start| start <= offset)
                 .saturating_sub(1),
         )
+    }
+}
+
+/// What `item` is, or `None` for an item that is no node.
+fn item_shape(item: &Item) -> Option<Shape> {
+    match item {
+        Item::Table(table) if table.is_dotted() => Some(Shape::Dotted),
+        Item::Table(table) if table.is_implicit() => Some(Shape::Implicit),
+        Item::Table(_) => Some(Shape::Header),
+        Item::Value(TomlValue::InlineTable(_)) => Some(Shape::Inline),
+        Item::Value(_) => Some(Shape::Value),
+        Item::ArrayOfTables(array) => Some(Shape::Tables(array.len())),
+        Item::None => None,
     }
 }
 

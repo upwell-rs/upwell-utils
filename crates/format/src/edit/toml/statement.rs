@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use super::layout::StatementId;
+
 /// A step from a table to a node it holds: the key, borrowed from the parsed document or the
 /// edit, and the index when the key holds an array of tables. In the path of an edit, a step
 /// with no index names the whole array, a step with one a single table of it.
@@ -49,23 +51,6 @@ pub(super) fn each(lines: Range<Line>) -> impl DoubleEndedIterator<Item = Line> 
     (lines.start.0..lines.end.0).map(Line)
 }
 
-/// A statement of a document's layout: its place in source order. Only the layout makes one, for
-/// a statement it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct StatementId(usize);
-
-impl StatementId {
-    /// The statement at `index` in source order.
-    pub(super) const fn new(index: usize) -> Self {
-        Self(index)
-    }
-
-    /// Its place in source order.
-    pub(super) const fn index(self) -> usize {
-        self.0
-    }
-}
-
 /// A set of the statements of a layout.
 pub(super) struct Marked(Vec<bool>);
 
@@ -75,7 +60,7 @@ impl Marked {
         let mut marked = vec![false; count];
 
         for id in ids {
-            if let Some(mark) = marked.get_mut(id.0) {
+            if let Some(mark) = marked.get_mut(id.index()) {
                 *mark = true;
             }
         }
@@ -85,7 +70,7 @@ impl Marked {
 
     /// Whether statement `id` is marked.
     pub(super) fn has(&self, id: StatementId) -> bool {
-        self.0.get(id.0).copied().unwrap_or(false)
+        self.0.get(id.index()).copied().unwrap_or(false)
     }
 }
 

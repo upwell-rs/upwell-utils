@@ -1,13 +1,6 @@
 #![cfg(any(feature = "json", feature = "toml", feature = "ron"))]
 
-use serde::{Deserialize, Serialize};
-
-/// A record the tests write and read.
-#[derive(Serialize, Deserialize, PartialEq, Debug)]
-struct Point {
-    x: i32,
-    y: i32,
-}
+use crate::formats::testing::Point;
 
 #[cfg(feature = "json")]
 mod json {

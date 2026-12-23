@@ -1,6 +1,8 @@
 //! Property tests over documents whose every line names the node it belongs to.
 
-use super::{Op, Value, applied, tree, value_at};
+use super::support::{applied, tree, value_at};
+use crate::edit::Value;
+use crate::edit::testing::Op;
 
 /// Documents whose every non-blank line names, in a comment, the node it belongs to (`#a.b`),
 /// or `#free` for a comment that belongs to none, so a test can tell which lines an edit may
@@ -94,17 +96,21 @@ fn paths(source: &str) -> Vec<(Vec<String>, Node)> {
     found
 }
 
-/// `table` without the node at the non-empty `path`.
-fn tree_without(mut table: ::toml::Table, path: &[&str]) -> ::toml::Table {
-    let (last, parents) = path.split_last().expect("a non-empty path");
-    let parent = parents.iter().fold(&mut table, |current, key| {
+/// The table at `parents` below `table`, whose every parent is a table.
+fn parent_mut<'t>(table: &'t mut ::toml::Table, parents: &[&str]) -> &'t mut ::toml::Table {
+    parents.iter().fold(table, |current, key| {
         current
             .get_mut(*key)
             .and_then(::toml::Value::as_table_mut)
             .expect("a parent table")
-    });
+    })
+}
 
-    parent.remove(*last);
+/// `table` without the node at the non-empty `path`.
+fn tree_without(mut table: ::toml::Table, path: &[&str]) -> ::toml::Table {
+    let (last, parents) = path.split_last().expect("a non-empty path");
+
+    parent_mut(&mut table, parents).remove(*last);
 
     table
 }
@@ -112,14 +118,8 @@ fn tree_without(mut table: ::toml::Table, path: &[&str]) -> ::toml::Table {
 /// `table` with the node at the non-empty `path`, whose parents are tables, set to `value`.
 fn tree_with(mut table: ::toml::Table, path: &[&str], value: ::toml::Value) -> ::toml::Table {
     let (last, parents) = path.split_last().expect("a non-empty path");
-    let parent = parents.iter().fold(&mut table, |current, key| {
-        current
-            .get_mut(*key)
-            .and_then(::toml::Value::as_table_mut)
-            .expect("a parent table")
-    });
 
-    parent.insert((*last).to_string(), value);
+    parent_mut(&mut table, parents).insert((*last).to_string(), value);
 
     table
 }
@@ -312,14 +312,22 @@ fn is_table_like(value: &Value) -> bool {
     }
 }
 
+/// `source` after setting the table or array of tables at `path` to `value`: the dotted path and
+/// the written text.
+fn set_table(source: &str, path: &[String], value: Value) -> (String, String) {
+    let dotted = path.join(".");
+    let written = applied(source, &[Op::Set(&dotted, value)]);
+
+    (dotted, written)
+}
+
 /// Setting any table or array of tables to the value it holds
 /// leaves the document byte for byte as it was: the value merges into it key by key.
 #[test]
 fn setting_every_table_to_its_own_value_leaves_the_document_as_it_was() {
     for source in TAGGED {
         for (path, value) in tables(source) {
-            let dotted = path.join(".");
-            let written = applied(source, &[Op::Set(&dotted, value)]);
+            let (dotted, written) = set_table(source, &path, value);
 
             assert_eq!(written, source, "{dotted}:\n{written}");
         }
@@ -333,10 +341,9 @@ fn setting_every_table_with_one_key_changed_changes_only_that_key() {
     for source in TAGGED {
         for (path, value) in tables(source) {
             for (key, changed) in changed_keys(&value) {
-                let dotted = path.join(".");
                 let full: Vec<String> = path.iter().cloned().chain(key).collect();
                 let keys: Vec<&str> = full.iter().map(String::as_str).collect();
-                let written = applied(source, &[Op::Set(&dotted, changed.clone())]);
+                let (dotted, written) = set_table(source, &path, changed.clone());
 
                 assert_eq!(
                     value_at(

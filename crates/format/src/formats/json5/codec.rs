@@ -1,9 +1,4 @@
-//! JSON5 through `json5`.
-
-mod depth;
-#[cfg(test)]
-mod tests;
-mod tree;
+//! The JSON5 format: encoding, and decoding through a value tree.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -50,15 +45,15 @@ impl<T: DeserializeOwned> Decode<T> for Json5 {
         let text = std::str::from_utf8(bytes)
             .map_err(|e| syntax_at(Self::ID, Some(json5_location(&bytes[..e.valid_up_to()])), e))?;
 
-        if let Some(offset) = depth::too_deep(bytes) {
+        if let Some(offset) = super::depth::too_deep(bytes) {
             return Err(too_deep(
                 Self::ID,
                 Some(json5_location(&bytes[..offset.min(bytes.len())])),
             ));
         }
 
-        let tree =
-            tree::Value::parse(text).map_err(|e| syntax_at(Self::ID, locate(bytes, &e), e))?;
+        let tree = super::tree::Value::parse(text)
+            .map_err(|e| syntax_at(Self::ID, locate(bytes, &e), e))?;
 
         T::deserialize(tree).map_err(|e| data_from(Self::ID, e))
     }

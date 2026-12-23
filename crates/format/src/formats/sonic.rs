@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sonic_rs::error::Category;
 
-use crate::formats::support::{data_from, syntax_at};
-use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
+use crate::formats::support::{data_from, locate_line_column, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// JSON through `sonic-rs`: `.json`, `application/json`.
 ///
@@ -34,32 +34,25 @@ impl<T: Serialize + ?Sized> Encode<T> for SonicJson {
 
 impl<T: DeserializeOwned> Decode<T> for SonicJson {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        sonic_rs::from_slice(bytes).map_err(|e| match e.classify() {
-            Category::Syntax | Category::Eof => {
-                let location = (e.line() > 0).then(|| locate(bytes, e.line(), e.column()));
-
-                syntax_at(Self::ID, location, e)
-            }
-            // `sonic-rs` splits serde's data errors into `TypeUnmatched` and `NotFound`
-            // (and reports `Io` for stream failures); all of them are data errors here.
-            _ => data_from(Self::ID, e),
-        })
+        sonic_rs::from_slice(bytes).map_err(|e| decode_error(bytes, e))
     }
 }
 
-/// The character location of `sonic-rs`'s 1-based `line` and byte `column`.
+/// `error` as a [`FormatError`]: a syntax error, located, for malformed or truncated input, and
+/// a data error for anything else.
 ///
-/// `sonic-rs`'s column is the 1-based byte of the character it stopped at, so the
-/// location is the character that byte belongs to. A column of 0 is the start of
-/// the line.
-fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
-    let line_start: usize = bytes
-        .split_inclusive(|&b| b == b'\n')
-        .take(line - 1)
-        .map(<[u8]>::len)
-        .sum();
+/// `sonic-rs` splits serde's data errors into `TypeUnmatched` and `NotFound` and reports `Io`
+/// for stream failures; all of them are data errors here.
+fn decode_error(bytes: &[u8], error: sonic_rs::Error) -> FormatError {
+    match error.classify() {
+        Category::Syntax | Category::Eof => {
+            let location =
+                (error.line() > 0).then(|| locate_line_column(bytes, error.line(), error.column()));
 
-    Location::of_offset(bytes, line_start + column.saturating_sub(1))
+            syntax_at(SonicJson::ID, location, error)
+        }
+        _ => data_from(SonicJson::ID, error),
+    }
 }
 
 #[cfg(test)]

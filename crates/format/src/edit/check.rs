@@ -15,7 +15,10 @@ pub(crate) const NOT_A_MAP: &str = "a parent of the key is not a map";
 pub(crate) const ROOT_REPLACED: &str = "the document root is not replaced";
 
 /// The reason for a null in a format that has none.
-const NULL: &str = "the format has no null";
+pub(crate) const NULL: &str = "the format has no null";
+
+/// The reason for an integer outside `i64`.
+pub(crate) const INT_OUT_OF_I64: &str = "the integer is outside the format's range (i64)";
 
 /// The reason for an infinite or NaN float in a format that cannot write one.
 const NON_FINITE: &str = "the format cannot write a non-finite float";
@@ -143,6 +146,39 @@ pub(crate) fn check_at(
     check(limits, value).map_err(|fault| fault.into_error(format, at))
 }
 
+/// The last key of a non-empty key path, and the keys before it.
+pub(crate) type Split<'p, 'k> = (&'p &'k str, &'p [&'k str]);
+
+/// Splits `path` into its last key and the keys before it, the guard of an edit that must name a
+/// key: the document root has none.
+///
+/// # Errors
+///
+/// Returns the [`root_replaced`] error of `format` for an empty `path`.
+pub(crate) fn split_key<'p, 'k>(
+    format: FormatId,
+    path: &'p [&'k str],
+) -> Result<Split<'p, 'k>, FormatError> {
+    path.split_last().ok_or_else(|| root_replaced(format))
+}
+
+/// [`check_at`] for a set, then [`split_key`]: the guard every editor's `set` starts with.
+///
+/// # Errors
+///
+/// Returns the error of [`check_at`], else the one of [`split_key`].
+#[allow(dead_code, reason = "only the layout-keeping editors use it")]
+pub(crate) fn split_checked<'p, 'k>(
+    format: FormatId,
+    limits: Limits,
+    path: &'p [&'k str],
+    value: &Value,
+) -> Result<Split<'p, 'k>, FormatError> {
+    check_at(format, limits, path, value)?;
+
+    split_key(format, path)
+}
+
 /// Checks `value` and its children against `limits`.
 fn check(limits: Limits, value: &Value) -> Result<(), Fault> {
     match value {
@@ -162,9 +198,7 @@ fn check_int(ints: IntRange, int: i128) -> Result<(), Fault> {
     let fits_u64 = u64::try_from(int).is_ok();
 
     match ints {
-        IntRange::I64 if !fits_i64 => Err(Fault::new(
-            "the integer is outside the format's range (i64)",
-        )),
+        IntRange::I64 if !fits_i64 => Err(Fault::new(INT_OUT_OF_I64)),
         IntRange::I64OrU64 if !fits_i64 && !fits_u64 => Err(Fault::new(
             "the integer is outside the format's range (i64 or u64)",
         )),
