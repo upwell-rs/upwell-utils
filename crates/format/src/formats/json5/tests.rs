@@ -152,7 +152,7 @@ fn json5_counts_brackets_after_every_line_comment_terminator() {
         let error = decode_error(input.as_bytes());
 
         assert_eq!(error.kind(), FormatErrorKind::Syntax, "{terminator:?}");
-        assert!(error.to_string().contains("nesting deeper than 128 levels"));
+        assert!(error.to_string().contains("nesting is too deep"));
     }
 }
 
@@ -164,7 +164,7 @@ fn json5_counts_brackets_after_a_comment_with_other_multibyte_text() {
     let error = decode_error(input.as_bytes());
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
-    assert!(error.to_string().contains("nesting deeper than 128 levels"));
+    assert!(error.to_string().contains("nesting is too deep"));
 }
 
 /// A string that falls back to empty when its own deserialization fails, as a lenient wrapper

@@ -25,13 +25,22 @@ json5 = ["serde", "dep:json5"]
 ron = ["serde", "dep:ron"]
 sonic-rs = ["serde", "dep:sonic-rs"]
 float_roundtrip = ["serde_json?/float_roundtrip"]
+form = ["serde", "dep:serde_urlencoded"]
+cbor = ["serde", "dep:ciborium"]
+msgpack = ["serde", "dep:rmp-serde"]
+xml = ["serde", "dep:quick-xml"]
+full = ["json", "toml", "yaml", "postcard", "json5", "ron", "sonic-rs", "form", "cbor", "msgpack", "xml"]
 
 [dependencies]
+ciborium = { workspace = true, optional = true }
 json5 = { workspace = true, optional = true }
 postcard = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
+rmp-serde = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+serde_urlencoded = { workspace = true, optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
 sonic-rs = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }

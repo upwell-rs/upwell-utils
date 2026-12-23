@@ -5,7 +5,11 @@
     feature = "postcard",
     feature = "json5",
     feature = "ron",
-    feature = "sonic-rs"
+    feature = "sonic-rs",
+    feature = "form",
+    feature = "cbor",
+    feature = "msgpack",
+    feature = "xml"
 ))]
 #[test]
 fn enabled_holds_every_format_when_all_are_on() {
@@ -13,7 +17,7 @@ fn enabled_holds_every_format_when_all_are_on() {
 
     let index = |id| <Enabled as FormatSet>::find_reader(Key::Id(id));
 
-    assert_eq!(<Enabled as FormatSet>::LEN, 7);
+    assert_eq!(<Enabled as FormatSet>::LEN, 11);
     assert_eq!(index("sonic-json"), Some(0));
     assert_eq!(index("json"), Some(1));
     assert_eq!(index("json5"), Some(2));
@@ -21,6 +25,10 @@ fn enabled_holds_every_format_when_all_are_on() {
     assert_eq!(index("yaml"), Some(4));
     assert_eq!(index("ron"), Some(5));
     assert_eq!(index("postcard"), Some(6));
+    assert_eq!(index("form"), Some(7));
+    assert_eq!(index("cbor"), Some(8));
+    assert_eq!(index("msgpack"), Some(9));
+    assert_eq!(index("xml"), Some(10));
 }
 
 #[cfg(not(any(
@@ -30,7 +38,11 @@ fn enabled_holds_every_format_when_all_are_on() {
     feature = "postcard",
     feature = "json5",
     feature = "ron",
-    feature = "sonic-rs"
+    feature = "sonic-rs",
+    feature = "form",
+    feature = "cbor",
+    feature = "msgpack",
+    feature = "xml"
 )))]
 #[test]
 fn enabled_is_empty_when_no_format_is_on() {
@@ -51,7 +63,11 @@ fn enabled_is_empty_when_no_format_is_on() {
         feature = "postcard",
         feature = "json5",
         feature = "ron",
-        feature = "sonic-rs"
+        feature = "sonic-rs",
+        feature = "form",
+        feature = "cbor",
+        feature = "msgpack",
+        feature = "xml"
     ))
 ))]
 #[test]
@@ -73,7 +89,11 @@ fn enabled_holds_only_yaml_when_it_is_the_only_feature() {
         feature = "yaml",
         feature = "json5",
         feature = "ron",
-        feature = "sonic-rs"
+        feature = "sonic-rs",
+        feature = "form",
+        feature = "cbor",
+        feature = "msgpack",
+        feature = "xml"
     ))
 ))]
 #[test]
@@ -95,7 +115,11 @@ fn enabled_holds_only_postcard_when_it_is_the_only_feature() {
         feature = "postcard",
         feature = "json5",
         feature = "ron",
-        feature = "sonic-rs"
+        feature = "sonic-rs",
+        feature = "form",
+        feature = "cbor",
+        feature = "msgpack",
+        feature = "xml"
     ))
 ))]
 #[test]
@@ -182,4 +206,68 @@ fn ron_is_found_by_its_extension() {
 
     assert_eq!(found, <Enabled as FormatSet>::find_reader(Key::Id("ron")));
     assert!(found.is_some());
+}
+
+#[cfg(feature = "form")]
+#[test]
+fn form_is_found_by_its_media_type() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found =
+        <Enabled as FormatSet>::find_reader(Key::MediaType("application/x-www-form-urlencoded"));
+
+    assert_eq!(found, <Enabled as FormatSet>::find_reader(Key::Id("form")));
+    assert!(found.is_some());
+}
+
+#[cfg(feature = "cbor")]
+#[test]
+fn cbor_is_found_by_its_extension() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let found = <Enabled as FormatSet>::find_reader(Key::Extension("cbor"));
+
+    assert_eq!(found, <Enabled as FormatSet>::find_reader(Key::Id("cbor")));
+    assert!(found.is_some());
+}
+
+#[cfg(feature = "msgpack")]
+#[test]
+fn msgpack_is_found_by_each_of_its_media_types() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let by_id = <Enabled as FormatSet>::find_reader(Key::Id("msgpack"));
+
+    for media_type in [
+        "application/msgpack",
+        "application/vnd.msgpack",
+        "application/x-msgpack",
+    ] {
+        let found = <Enabled as FormatSet>::find_reader(Key::MediaType(media_type));
+
+        assert_eq!(found, by_id);
+    }
+    assert!(by_id.is_some());
+}
+
+#[cfg(feature = "xml")]
+#[test]
+fn xml_is_found_by_its_extension_and_both_media_types() {
+    use crate::{Enabled, FormatSet, Key};
+
+    let by_id = <Enabled as FormatSet>::find_reader(Key::Id("xml"));
+
+    assert_eq!(
+        <Enabled as FormatSet>::find_reader(Key::Extension("xml")),
+        by_id
+    );
+    assert_eq!(
+        <Enabled as FormatSet>::find_reader(Key::MediaType("application/xml")),
+        by_id
+    );
+    assert_eq!(
+        <Enabled as FormatSet>::find_reader(Key::MediaType("text/xml")),
+        by_id
+    );
+    assert!(by_id.is_some());
 }
