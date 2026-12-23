@@ -16,8 +16,9 @@ just test
 
 `just check` runs formatting, `cargo lint` (the exact CI Clippy command, aliased in
 `.cargo/config.toml`), builds, `cargo deny check` and documentation. `just test` runs nextest and
-then doctests, which nextest does not execute. In CI, tests run on Linux, macOS and Windows; the
-rest runs on Linux only. Run `just msrv` after `rustup toolchain install 1.85.0`.
+then doctests, which nextest does not execute. In CI, tests run on Linux (x86 and ARM) and Windows,
+and on macOS after merging to `master`; the rest runs on Linux only. Run `just msrv` after
+`rustup toolchain install 1.85.0`.
 
 ## Rules for the crates
 
