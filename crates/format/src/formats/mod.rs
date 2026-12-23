@@ -1,20 +1,24 @@
 //! The serde formats, each behind a feature of the same name.
 
+#[cfg(feature = "cbor")]
+mod cbor;
 #[cfg(all(
     test,
     any(
         all(feature = "json", feature = "float_roundtrip"),
+        feature = "cbor",
+        feature = "form",
         feature = "json5",
+        feature = "msgpack",
         feature = "postcard",
         feature = "ron",
         feature = "sonic-rs",
         feature = "toml",
+        feature = "xml",
         feature = "yaml"
     )
 ))]
 mod float_sweep;
-#[cfg(feature = "cbor")]
-mod cbor;
 #[cfg(feature = "form")]
 mod form;
 #[cfg(feature = "json")]

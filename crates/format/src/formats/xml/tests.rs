@@ -1,7 +1,10 @@
+//! Tests for `Xml`.
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, Format, FormatError, FormatErrorKind, Xml};
 
 /// A two-field record the tests encode and decode.
@@ -26,6 +29,11 @@ fn xml_round_trips() {
     let decoded = <Xml as Decode<Record>>::decode(&bytes).expect("the encoded record decodes");
 
     assert_eq!(decoded, record);
+}
+
+#[test]
+fn xml_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Xml>(&[]);
 }
 
 #[test]

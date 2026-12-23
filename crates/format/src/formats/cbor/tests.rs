@@ -1,5 +1,8 @@
+//! Tests for `Cbor`.
+
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Cbor, Decode, Encode, Format, FormatErrorKind, Location};
 
 /// A two-field record the tests encode and decode.
@@ -17,6 +20,11 @@ fn cbor_round_trips() {
     let decoded = <Cbor as Decode<Point>>::decode(&bytes).expect("the encoded point decodes");
 
     assert_eq!(decoded, point);
+}
+
+#[test]
+fn cbor_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Cbor>(&[]);
 }
 
 #[test]

@@ -1,5 +1,8 @@
+//! Tests for `MessagePack`.
+
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, Format, FormatError, FormatErrorKind, Location, MessagePack};
 
 /// A two-field record the tests encode and decode.
@@ -26,6 +29,11 @@ fn msgpack_round_trips() {
         <MessagePack as Decode<Record>>::decode(&bytes).expect("the encoded record decodes");
 
     assert_eq!(decoded, record);
+}
+
+#[test]
+fn msgpack_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<MessagePack>(&[]);
 }
 
 #[test]

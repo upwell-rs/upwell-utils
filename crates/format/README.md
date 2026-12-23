@@ -32,10 +32,10 @@ Requires Rust 1.88 (`json5` uses let chains).
 | `msgpack`  | `MessagePack` | `msgpack` | `msgpack`   | `application/msgpack`, `application/vnd.msgpack`, `application/x-msgpack` |
 | `xml`      | `Xml`      | `xml`      | `xml`         | `application/xml`, `text/xml` |
 
-The formats are serde formats behind these features, and each format feature implies `serde`. `serde`
-alone turns on no format, and `full` turns on every format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
-form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
-and `Yaml`.
+The formats are serde formats behind these features, and each format feature implies `serde`.
+`serde` alone turns on no format, and `full` turns on every format but not `float_roundtrip`.
+`Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty form; it needs no feature of
+its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml` and `Yaml`.
 
 The `float_roundtrip` feature is off by default and adds no format. It turns on the exact-float mode
 of every enabled parser that has one, today only `serde_json`'s `float_roundtrip`, for `Json`.
@@ -44,10 +44,12 @@ significant digits or a large exponent. With it, every float decodes to the near
 encoded finite `f64` reads back unchanged, and parsing floats is slower. It does not turn on `json`,
 and cargo shares `serde_json`'s feature with every other user of `serde_json` in the build.
 
-`Json5`, `Ron`, `Toml`, `Yaml`, `Postcard` and `SonicJson` need no feature: a finite `f64` they
-write reads back unchanged into an `f64`. `SonicJson` is the exception for `-0.0`, which it reads as
-`0.0`. `Json5` writes `1.0` as `1`, so only a float target gets it back as a float. `Json` and
-`SonicJson` write NaN and the infinities as `null`.
+`Json5`, `Ron`, `Toml`, `Yaml`, `Postcard`, `SonicJson`, `Form`, `Cbor`, `MessagePack` and `Xml`
+need no feature: a finite `f64` they write reads back unchanged into an `f64`. `SonicJson` is the
+exception for `-0.0`, which it reads as `0.0`. `Json5` and `Xml` write `1.0` as `1`, so only a float
+target gets it back as a float. `Json` and `SonicJson` write NaN and the infinities as `null`.
+`Form`, `Cbor`, `MessagePack` and `Xml` read them back into an `f64`; `Form` and `Xml` write them as
+`NaN`, `inf` and `-inf`, so a NaN loses its sign there.
 
 `Json5` reads everything JSON does, so it is lenient and also claims `json` and
 `application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so

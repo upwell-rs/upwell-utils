@@ -1,5 +1,8 @@
+//! Tests for `Form`.
+
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, Form, Format, FormatErrorKind};
 
 /// A flat record of a text field and an integer field, the shape a form holds.
@@ -26,6 +29,11 @@ fn form_round_trips() {
     let decoded = <Form as Decode<Signup>>::decode(&bytes).expect("the encoded record decodes");
 
     assert_eq!(decoded, signup);
+}
+
+#[test]
+fn form_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Form>(&[]);
 }
 
 #[test]
