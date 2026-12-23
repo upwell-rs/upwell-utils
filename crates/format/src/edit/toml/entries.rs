@@ -181,38 +181,33 @@ impl<'t> Entries<'t> {
     }
 
     /// The text with the entry `new` after the one at `index`, on a line of its own when that
-    /// entry is, or as the only entry when the table has none.
-    pub(super) fn with(&self, index: Option<usize>, new: &str) -> Option<String> {
-        let Some(entry) = index.and_then(|index| self.entries.get(index)) else {
-            let inner = self.text.strip_prefix('{')?.strip_suffix('}')?;
-            let inner = if inner.trim().is_empty() { " " } else { inner };
-
-            return Some(format!("{{{inner}{new} }}"));
+    /// entry is, or as the first entry when the table has none. It goes right below the line it
+    /// follows, above the comments there, so that it never counts as the entry they are about.
+    pub(super) fn with(&self, index: Option<usize>, new: &str) -> String {
+        let entry = index.and_then(|index| self.entries.get(index));
+        let (from, comma_before, comma_after) = match entry {
+            Some(entry) if entry.comma => (entry.end + 1, "", ","),
+            Some(entry) => (entry.value.end, ",", ""),
+            None if self.text.contains('#') => (1, "", ""),
+            None => return format!("{{ {new} }}"),
         };
-        let (at, from) = if entry.comma {
-            (line_comment_end(self.text, entry.end + 1), entry.end + 1)
-        } else {
-            let tail = self.slice(entry.value.end..entry.end);
-            let commented = tail
-                .rfind('#')
-                .map_or(0, |last| last + line_end(tail.get(last..).unwrap_or("")));
-
-            (entry.value.end + commented, entry.value.end)
+        let at = line_comment_end(self.text, from);
+        let rest = self.slice(at..self.text.len());
+        let before = match entry {
+            Some(entry) => self.slice(entry.start..entry.key.start),
+            None => self.slice(at..skip_space(self.text, at)),
         };
-        let own_line = at > from || self.slice(entry.start..entry.key.start).contains('\n');
-        let space = if own_line {
-            self.new_line(entry)
+        let space = if at > from || before.contains('\n') {
+            self.line_like(before)
         } else {
             " ".to_string()
         };
-        let (comma_before, comma_after) = if entry.comma { ("", ",") } else { (",", "") };
 
-        Some(format!(
-            "{}{comma_before}{}{space}{new}{comma_after}{}",
+        format!(
+            "{}{comma_before}{}{space}{new}{comma_after}{rest}",
             self.slice(0..from),
             self.slice(from..at),
-            self.slice(at..self.text.len())
-        ))
+        )
     }
 
     /// The comments on lines of their own between the value of `entry` and its comma, from the
@@ -243,7 +238,12 @@ impl<'t> Entries<'t> {
 
     /// A line break and the indentation of `entry`, when it is on a line of its own.
     fn new_line(&self, entry: &Entry) -> String {
-        let before = self.slice(entry.start..entry.key.start);
+        self.line_like(self.slice(entry.start..entry.key.start))
+    }
+
+    /// A line break and the indentation that `before`, the space before an entry or a comment,
+    /// ends with.
+    fn line_like(&self, before: &str) -> String {
         let indent = before.rsplit_once('\n').map_or("", |(_, indent)| indent);
         let line_break = if self.text.contains("\r\n") {
             "\r\n"
@@ -338,16 +338,20 @@ fn skip_blank(text: &str, from: usize) -> usize {
     let mut at = from;
 
     loop {
-        let rest = text.get(at..).unwrap_or_default();
-        let blank = rest.len() - rest.trim_start().len();
+        at = skip_space(text, at);
 
-        at += blank;
-
-        match rest.get(blank..) {
+        match text.get(at..) {
             Some(comment) if comment.starts_with('#') => at += line_end(comment),
             _ => return at,
         }
     }
+}
+
+/// The place of the first character of `text` from `from` that is not whitespace.
+fn skip_space(text: &str, from: usize) -> usize {
+    let rest = text.get(from..).unwrap_or_default();
+
+    from + rest.len() - rest.trim_start().len()
 }
 
 /// The end of the comment of `text` that starts on the line of `from` with only spaces before

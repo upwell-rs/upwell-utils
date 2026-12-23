@@ -53,8 +53,10 @@ pub trait Document {
     /// # Errors
     ///
     /// Returns a [`FormatError`] of kind `Data`, with the path and a fixed reason, when a parent
-    /// of the key is not a map, when `path` is empty, or when the format cannot hold `value` or
-    /// does not read a document nested as deep as the edit makes it. An editor also refuses a
+    /// of the key is not a map, when `path` is empty, or when the format cannot hold `value`. The
+    /// crate's editors also refuse an edit nested deeper than one of the crate's own formats
+    /// reads, or for TOML deeper than 80 levels, the path included; the depth of a format outside
+    /// the crate is not checked. An editor also refuses a
     /// path it cannot edit without doubt, such as one through or onto a key that occurs more
     /// than once in its map; its own docs list them.
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError>;

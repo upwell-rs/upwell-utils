@@ -190,3 +190,41 @@ fn keys_that_read_as_the_same_string_are_a_data_error_with_a_reason() {
         assert!(error.source().is_none(), "{text:?}");
     }
 }
+
+#[cfg(feature = "yaml")]
+#[test]
+fn a_key_that_reads_like_the_reason_is_not_the_reason() {
+    const REASON: &str = "two different keys of a map read as the same string";
+
+    for text in [
+        format!("{REASON}: {{[]: 1}}\n"),
+        format!("\"{REASON} at line 1 column 2\": {{[]: 1}}\n"),
+        format!("\"a: {REASON}\": {{[]: 1}}\n"),
+    ] {
+        let Err(error) = Rewrite::<crate::Yaml>::open(&text) else {
+            panic!("a sequence is no key");
+        };
+
+        assert_eq!(error.reason(), None, "{text:?}");
+        assert!(error.location().is_some(), "{text:?}");
+    }
+
+    let Err(error) = Rewrite::<crate::Yaml>::open("m:\n  1: a\n  '1': b\n") else {
+        panic!("one of the entries would be lost");
+    };
+
+    assert_eq!(error.reason(), Some(REASON));
+}
+
+#[cfg(feature = "ron")]
+#[test]
+fn ron_keys_that_read_as_the_same_string_have_the_reason() {
+    let Err(error) = Rewrite::<crate::Ron>::open("{1: 2, \"1\": 3}") else {
+        panic!("one of the entries would be lost");
+    };
+
+    assert_eq!(
+        error.reason(),
+        Some("two different keys of a map read as the same string")
+    );
+}

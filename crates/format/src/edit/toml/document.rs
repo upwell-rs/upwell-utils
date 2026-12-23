@@ -36,7 +36,8 @@ impl Edit for Toml {
 /// table.
 ///
 /// The entries of an inline table follow the same rules. A comment on the line of an entry, after
-/// it or its comma, is about that entry, and goes with it.
+/// it or its comma, is about that entry, and goes with it. A new key goes above the comments below
+/// the entry it follows, so it does not take them with it when it is removed.
 ///
 /// A map set onto a table, of any style, merges into it key by key: a key both have is set in
 /// place, merged the same way when both are tables, so its lines and comments stay; a key only
@@ -54,7 +55,8 @@ impl Edit for Toml {
 /// Every edit is checked once written: the edited text must parse and hold the new value at the
 /// edited path, or no node there after a removal. An edit that fails the check is refused and
 /// the document stays as it was. So is one that nests a value below more than 80 tables and
-/// arrays, those of its path included, which TOML's readers do not follow.
+/// arrays, those of its path included: TOML's readers follow 80 however they are written, and
+/// more only in some shapes, such as 80 arrays inside each other as the value of a root key.
 pub struct TomlDocument {
     document: Parsed<String>,
 }

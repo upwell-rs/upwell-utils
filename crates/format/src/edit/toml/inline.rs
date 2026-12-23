@@ -157,9 +157,7 @@ fn insert(table: &Entries<'_>, path: &[&str], value: &Value) -> Result<String, R
         keys = format!("{written}.{keys}");
     }
 
-    table
-        .with(last, &format!("{keys} = {}", inline(value)?))
-        .ok_or(Refusal::Unwritable)
+    Ok(table.with(last, &format!("{keys} = {}", inline(value)?)))
 }
 
 /// `table` without its node at the non-empty `path`.

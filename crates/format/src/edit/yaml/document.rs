@@ -6,7 +6,7 @@ use yaml_edit::{Mapping, MappingEntry, YamlError, YamlFile, YamlNode};
 
 use super::anchors::{has_own_anchor, holds_anchor};
 use super::comments::on_one_line;
-use super::read::Read;
+use super::read::{Read, TOO_LARGE, UNREAD};
 use crate::edit::check::{UNVERIFIED, not_a_map, shape, single, split_checked, split_key};
 use crate::edit::tree::nest;
 use crate::edit::{Document, Edit, Value};
@@ -14,12 +14,6 @@ use crate::{Format, FormatError, Location, Yaml};
 
 /// The reason for a YAML text the editor cannot parse.
 const SYNTAX: &str = "the text is not valid YAML";
-
-/// The reason for an alias of an anchor that no node before it has.
-const UNDEFINED_ALIAS: &str = "an alias has no anchor before it";
-
-/// How the reader's message for an alias of an anchor that no node before it has starts.
-const UNKNOWN_ANCHOR: &str = "unknown anchor";
 
 /// The reason for a file of more than one document.
 const MULTIPLE_DOCUMENTS: &str = "the YAML editor edits a file with one document";
@@ -29,10 +23,6 @@ const UNWRITABLE: &str = "the YAML writer cannot write the value";
 
 /// The reason for a value the editor cannot read back after rendering it.
 const UNREADABLE: &str = "the YAML editor cannot read the rendered value";
-
-/// The reason for an edit of a document that the format does not read, so that no edit of it can
-/// be checked.
-const UNREAD: &str = "the format does not read the document";
 
 /// The reason for a mapping whose entries the editor and the format's reader see differently.
 const UNLIKE: &str = "the YAML editor cannot tell the entries of a map on the path";
@@ -78,10 +68,16 @@ const ANCHORED_VALUE: &str = "the value holds an anchor an alias may read";
 /// was: a new key after a block scalar that ends the text without a line break, say, which would
 /// give the scalar one. So is every edit of a text that opens but that [`Yaml`] does not read,
 /// and one through a mapping whose entries the editor and [`Yaml`] read differently.
+///
+/// Reading a document copies what each alias reads, so a small text can take gigabytes. Every
+/// edit is also a `Data` error when, before or after it, the aliases make the document read as
+/// much more than its text: past 4 MiB and 32 bytes for each byte of the text, where a node
+/// counts as 16 bytes and those of its string or tag, and a number of more than 256 digits as
+/// more. Such a text opens, and is written back unchanged. One without aliases has no such limit.
 pub struct YamlDocument {
     text: String,
-    /// What the format reads `text` as, or `None` when it does not read it.
-    tree: Option<Read>,
+    /// What the format reads `text` as, or the reason no edit of it can be checked.
+    tree: Result<Read, &'static str>,
 }
 
 impl Edit for Yaml {
@@ -95,9 +91,13 @@ impl Edit for Yaml {
         }
 
         let tree = match file.document() {
-            Some(_) => read(text)?,
-            None => Some(Read::Map(Vec::new())),
+            Some(_) => Read::parse(text),
+            None => Ok(Read::Map(Vec::new())),
         };
+
+        if tree.is_err() {
+            Read::check_aliases(text)?;
+        }
 
         Ok(YamlDocument {
             text: text.to_string(),
@@ -111,20 +111,21 @@ impl YamlDocument {
     fn draft(&self, path: &[&str]) -> Result<Draft, FormatError> {
         self.tree
             .clone()
-            .and_then(|tree| Draft::of(&self.text, tree))
-            .ok_or_else(|| shape(Yaml::ID, path, UNREAD))
+            .and_then(|tree| Draft::of(&self.text, tree).ok_or(UNREAD))
+            .map_err(|reason| shape(Yaml::ID, path, reason))
     }
 
     /// Keeps the text of `draft`, edited at `path`, when the format reads it as the draft's tree,
     /// with the tree it reads. The next edit starts from both.
     fn keep(&mut self, path: &[&str], draft: &Draft) -> Result<(), FormatError> {
         let text = draft.file.to_string();
-        let tree = Read::parse(&text)
-            .ok()
-            .filter(|read| read.same(&draft.tree))
-            .ok_or_else(|| shape(Yaml::ID, path, UNVERIFIED))?;
+        let tree = match Read::parse(&text) {
+            Ok(read) if read.same(&draft.tree) => read,
+            Err(TOO_LARGE) => return Err(shape(Yaml::ID, path, TOO_LARGE)),
+            _ => return Err(shape(Yaml::ID, path, UNVERIFIED)),
+        };
 
-        self.tree = Some(tree);
+        self.tree = Ok(tree);
         self.text = text;
 
         Ok(())
@@ -348,25 +349,6 @@ fn entry(
         .map(|(index, (entry, _))| (index, entry));
 
     single(Yaml::ID, path, named)
-}
-
-/// What the format reads `text` as, or `None` when it does not read it.
-///
-/// # Errors
-///
-/// Returns a `Syntax` error for the first alias whose anchor no node before it has, where the
-/// format's reader finds it. The parser accepts such an alias, and may see one in a text that
-/// has none, so only the reader decides.
-fn read(text: &str) -> Result<Option<Read>, FormatError> {
-    match Read::parse(text) {
-        Ok(tree) => Ok(Some(tree)),
-        Err(error) if error.to_string().starts_with(UNKNOWN_ANCHOR) => {
-            Err(FormatError::syntax(Yaml::ID)
-                .with_reason(UNDEFINED_ALIAS)
-                .located(Yaml::location(&error)))
-        }
-        Err(_) => Ok(None),
-    }
 }
 
 /// `value` rendered as YAML and read back as a node to insert.

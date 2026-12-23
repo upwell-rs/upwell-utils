@@ -55,7 +55,14 @@ impl Yaml {
     /// `bytes` as the parser reads them without the byte order mark they may start with, which
     /// the parser takes for a column of the first line. Locations do not count the mark.
     pub(crate) fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_yaml_ng::Error> {
-        serde_yaml_ng::from_slice(bytes.strip_prefix(BYTE_ORDER_MARK).unwrap_or(bytes))
+        T::deserialize(Self::reader(bytes))
+    }
+
+    /// The parser over `bytes`, as [`read`](Self::read) reads them.
+    pub(crate) fn reader(bytes: &[u8]) -> serde_yaml_ng::Deserializer<'_> {
+        serde_yaml_ng::Deserializer::from_slice(
+            bytes.strip_prefix(BYTE_ORDER_MARK).unwrap_or(bytes),
+        )
     }
 
     /// The location of `error`, when it has one.

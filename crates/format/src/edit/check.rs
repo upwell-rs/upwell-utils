@@ -180,8 +180,9 @@ pub(crate) fn single<T>(
 /// `None` when it has no such limit or is not one of the crate's text formats.
 ///
 /// RON's reader accepts 128, and reading a [`Value`] takes two for each map or sequence. TOML's
-/// readers limit headers, dotted keys and values each on their own, and read 80 in any mix of
-/// them, but not 81.
+/// readers limit a header, a dotted key and a value each to 80 of their own, not their sum, so
+/// 80 for the path and the value together is safe in any mix of them, but fewer than the readers
+/// accept in some: they read `a` set to 80 arrays, one inside the other, which are 81 here.
 fn deepest(format: FormatId) -> Option<usize> {
     match format {
         #[cfg(feature = "json")]
