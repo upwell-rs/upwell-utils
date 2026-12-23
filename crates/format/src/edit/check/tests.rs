@@ -1,6 +1,16 @@
 //! The check of a value against a format's limits and the shape errors: each names its path and
 //! a fixed reason, and none quotes a value.
 
+#[cfg(any(
+    feature = "json",
+    feature = "sonic-rs",
+    feature = "json5",
+    feature = "yaml",
+    feature = "ron",
+    feature = "toml"
+))]
+mod depth;
+
 use std::error::Error;
 
 use super::{check_at, not_a_map, root_replaced};

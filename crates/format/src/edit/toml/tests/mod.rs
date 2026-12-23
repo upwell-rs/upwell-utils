@@ -2,6 +2,7 @@
 //! the rest, and reads back as the tree with the edit made.
 
 mod examples;
+mod inline;
 mod merging;
 mod properties;
 mod support;

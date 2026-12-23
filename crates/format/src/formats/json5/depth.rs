@@ -2,7 +2,7 @@
 //! the stack.
 
 /// The deepest nesting of `[` and `{` the guard lets through, as `ron` and `serde_json` do.
-pub(super) const MAX_DEPTH: usize = 128;
+pub(crate) const MAX_DEPTH: usize = 128;
 
 /// The byte offset of the first bracket that opens past [`MAX_DEPTH`] levels, if any.
 ///

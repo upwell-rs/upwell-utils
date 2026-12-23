@@ -45,3 +45,47 @@ fn a_syntax_error_beside_unit_variant_keys_is_where_ron_finds_it() {
         assert_eq!(error.location(), Location::new(1, column), "{text}");
     }
 }
+
+#[test]
+fn different_keys_that_read_as_the_same_string_are_a_data_error() {
+    for (text, column) in [
+        ("{1.0: 1, 1: 2}", None),
+        ("{A: 1, \"A\": 2, B: 3}", Some(8)),
+        ("{\"A\": 1, B: 3, A: 2}", Some(16)),
+        ("{r#A: 1, r#\"A\"#: 2}", Some(10)),
+        ("{A: 1, \"\\u{41}\": 2}", Some(8)),
+        ("{Some(A): 1, Some(\"A\"): 2}", Some(19)),
+        ("{Some(A): 1, \"A\": 2}", None),
+        ("(m: [{\"k\": {A: 1, /* */ \"A\": 2}}])", Some(25)),
+    ] {
+        let Err(error) = Ron::open(text) else {
+            panic!("a path cannot tell the keys of {text} apart");
+        };
+
+        assert_eq!(error.kind(), FormatErrorKind::Data, "{text}");
+        assert_eq!(
+            error.reason(),
+            Some("two different keys of a map read as the same string"),
+            "{text}"
+        );
+
+        if let Some(column) = column {
+            assert_eq!(error.location(), Location::new(1, column), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_repeat_of_a_key_and_the_same_name_elsewhere_open() {
+    for text in [
+        "{A: 1, A: 2}",
+        "{A: 1, r#A: 2}",
+        "{\"A\": 1, \"A\": 2}",
+        "{A: 1, B: \"A\"}",
+        "{A: {\"A\": 1}, B: {A: 1}}",
+        "[{A: 1}, {\"A\": 1}]",
+        "{A: \"B\", B: [\"A\", \"B\"]}",
+    ] {
+        assert!(Ron::open(text).is_ok(), "{text}");
+    }
+}

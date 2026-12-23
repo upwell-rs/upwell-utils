@@ -35,6 +35,9 @@ impl Edit for Toml {
 /// removal leaves empty, and that has no header of its own, gets one, so it still reads as a
 /// table.
 ///
+/// The entries of an inline table follow the same rules. A comment on the line of an entry, after
+/// it or its comma, is about that entry, and goes with it.
+///
 /// A map set onto a table, of any style, merges into it key by key: a key both have is set in
 /// place, merged the same way when both are tables, so its lines and comments stay; a key only
 /// the map has is added as a new key is; a key only the table has is removed as a removed node
@@ -50,7 +53,8 @@ impl Edit for Toml {
 ///
 /// Every edit is checked once written: the edited text must parse and hold the new value at the
 /// edited path, or no node there after a removal. An edit that fails the check is refused and
-/// the document stays as it was.
+/// the document stays as it was. So is one that nests a value below more than 80 tables and
+/// arrays, those of its path included, which TOML's readers do not follow.
 pub struct TomlDocument {
     document: Parsed<String>,
 }

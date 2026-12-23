@@ -5,6 +5,7 @@
 //! set onto a table merges into it key by key, as a sequence of such changes.
 
 mod document;
+mod entries;
 mod inline;
 mod layout;
 mod merge;

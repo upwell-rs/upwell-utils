@@ -2,7 +2,7 @@
 //! refuses what it cannot, with the path of the offending node.
 
 use crate::FormatErrorKind;
-use crate::edit::testing::{Op, applied, set_error, string};
+use crate::edit::testing::{Op, applied, assert_repeated_keys_are_refused, set_error, string};
 use crate::edit::{Document, Edit, Value};
 
 #[cfg(any(feature = "json", feature = "sonic-rs"))]
@@ -147,6 +147,13 @@ mod json {
     }
 
     #[test]
+    fn a_repeated_key_is_not_edited_and_the_rest_is() {
+        assert_repeated_keys_are_refused::<Json>(
+            r#"{"a":1,"\u0061":2,"m":{"x":1},"m":{"x":2},"z":1}"#,
+        );
+    }
+
+    #[test]
     fn a_syntax_error_has_a_location_and_no_source() {
         let error = Json::open("{ \"a\": }").err().expect("not well formed");
 
@@ -260,5 +267,34 @@ mod json5 {
         let written = applied::<Json5>(JSON5, &[Op::Set("ratio", Value::Float(2.0))]);
 
         assert!(written.contains("ratio: 2.0"), "{written}");
+    }
+
+    #[test]
+    fn a_key_that_starts_like_a_literal_is_quoted_when_the_parser_needs_it() {
+        let quoted = ["true", "false", "null", "true_value", "false_x", "null_"];
+        let bare = [
+            "trueish",
+            "true1",
+            "nullable",
+            "Infinity_x",
+            "NaN",
+            "a_true",
+        ];
+        let written = quoted
+            .map(|key| (key, format!("\"{key}\"")))
+            .into_iter()
+            .chain(bare.map(|key| (key, key.to_string())));
+
+        for (key, expected) in written {
+            let written = applied::<Json5>("{ a: 1 }", &[Op::Set(key, Value::Int(2))]);
+
+            assert_eq!(written, format!("{{\n  a: 1,\n  {expected}: 2\n}}"));
+            assert!(Json5::open(&written).is_ok(), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_repeated_key_is_not_edited_and_the_rest_is() {
+        assert_repeated_keys_are_refused::<Json5>("{a: 1, 'a': 2, m: {x: 1}, m: {x: 2}, z: 1}");
     }
 }

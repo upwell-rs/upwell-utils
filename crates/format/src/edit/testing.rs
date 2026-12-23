@@ -8,7 +8,7 @@
 use std::marker::PhantomData;
 
 use super::{Document, Edit, Value};
-use crate::{Format, FormatError, FormatId};
+use crate::{Format, FormatError, FormatErrorKind, FormatId};
 
 /// One edit at a dotted path.
 pub(super) enum Op<'a> {
@@ -66,6 +66,44 @@ pub(super) fn set_error<F: Edit>(text: &str, path: &str, value: &Value) -> Forma
     document
         .set(&segments(path), value)
         .expect_err("the set is refused")
+}
+
+/// Checks that `F`'s editor refuses to set or remove `path` of `text` with `reason`, and leaves
+/// the text as it is.
+pub(super) fn assert_refused<F: Edit>(text: &str, path: &str, reason: &str) {
+    let mut document = F::open(text).expect("the fixture opens");
+    let segments = segments(path);
+    let set = document
+        .set(&segments, &Value::Int(9))
+        .expect_err("the set is refused");
+    let removed = document
+        .remove(&segments)
+        .expect_err("the remove is refused");
+
+    for error in [set, removed] {
+        assert_eq!(error.kind(), FormatErrorKind::Data, "{path} of {text:?}");
+        assert_eq!(error.path(), Some(path), "{text:?}");
+        assert_eq!(error.reason(), Some(reason), "{path} of {text:?}");
+    }
+
+    assert_eq!(document.finish().expect("the document writes"), text);
+}
+
+/// Checks that `F`'s editor refuses to set or remove the repeated keys `a` and `m` of `text`,
+/// or anything below them, and still edits its key `z`, which is `1`.
+pub(super) fn assert_repeated_keys_are_refused<F: Edit>(text: &str) {
+    for path in ["a", "m", "m.x", "m.new.y"] {
+        assert_refused::<F>(
+            text,
+            path,
+            "a key on the path occurs more than once in its map",
+        );
+    }
+
+    assert_eq!(
+        applied::<F>(text, &[Op::Set("z", Value::Int(9))]),
+        text.replace("z: 1", "z: 9").replace("\"z\":1", "\"z\":9")
+    );
 }
 
 /// The text that [`Logged::open`] rejects with a syntax error that keeps a source.

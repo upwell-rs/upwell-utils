@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::formats::float_sweep::assert_floats_round_trip;
-use crate::formats::testing::{Record, decode_failure, round_trip};
+use crate::formats::testing::{Record, decode_failure, on_stack, round_trip};
 use crate::{Decode, Encode, Format, FormatErrorKind, Location, MessagePack};
 
 #[test]
@@ -49,20 +49,14 @@ fn nested_negations(levels: usize) -> Vec<u8> {
     bytes
 }
 
-/// Runs `decode` on a thread with the 2 MiB stack of a tokio worker.
-fn on_small_stack<R: Send + 'static>(decode: impl FnOnce() -> R + Send + 'static) -> R {
-    std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
-        .spawn(decode)
-        .expect("the thread starts")
-        .join()
-        .expect("the decode does not panic")
-}
+/// The 2 MiB stack of a tokio worker.
+const SMALL: usize = 2 << 20;
 
 #[test]
 fn msgpack_rejects_deep_arrays_on_a_small_stack() {
-    let error =
-        on_small_stack(|| decode_failure::<MessagePack, serde_json::Value>(&nested_arrays(700)));
+    let error = on_stack(SMALL, || {
+        decode_failure::<MessagePack, serde_json::Value>(&nested_arrays(700))
+    });
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert_eq!(error.location(), Location::new(1, 129));
@@ -70,7 +64,9 @@ fn msgpack_rejects_deep_arrays_on_a_small_stack() {
 
 #[test]
 fn msgpack_rejects_deep_enums_on_a_small_stack() {
-    let error = on_small_stack(|| decode_failure::<MessagePack, Expr>(&nested_negations(100_000)));
+    let error = on_stack(SMALL, || {
+        decode_failure::<MessagePack, Expr>(&nested_negations(100_000))
+    });
 
     assert_eq!(error.kind(), FormatErrorKind::Syntax);
     assert!(error.location().is_some());
@@ -78,10 +74,12 @@ fn msgpack_rejects_deep_enums_on_a_small_stack() {
 
 #[test]
 fn msgpack_reads_nesting_at_the_limit() {
-    let arrays =
-        on_small_stack(|| <MessagePack as Decode<serde_json::Value>>::decode(&nested_arrays(128)));
-    let negations =
-        on_small_stack(|| <MessagePack as Decode<Expr>>::decode(&nested_negations(127)));
+    let arrays = on_stack(SMALL, || {
+        <MessagePack as Decode<serde_json::Value>>::decode(&nested_arrays(128))
+    });
+    let negations = on_stack(SMALL, || {
+        <MessagePack as Decode<Expr>>::decode(&nested_negations(127))
+    });
 
     assert!(arrays.is_ok());
     assert!(negations.is_ok());
@@ -136,8 +134,9 @@ fn msgpack_reads_an_extension_at_the_depth_limit() {
     let mut bytes = vec![0x91; 128];
     bytes.extend_from_slice(&[0xd4, 0x01, 0x00]);
 
-    let decoded =
-        on_small_stack(move || <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes));
+    let decoded = on_stack(SMALL, move || {
+        <MessagePack as Decode<serde::de::IgnoredAny>>::decode(&bytes)
+    });
 
     assert!(decoded.is_ok());
 }

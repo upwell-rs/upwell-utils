@@ -7,7 +7,9 @@ use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 ///
 /// It serializes as the matching serde data type (an integer as the narrowest of `i64`, `u64`
 /// and `i128` that holds it) and deserializes from any self-describing format. A map keeps its
-/// keys in order; a repeated key keeps its first position and its last value.
+/// keys in order; a repeated key keeps its first position and its last value. A key that is not a
+/// string (RON, YAML and CBOR have them) is read as its text, and reading fails when that makes
+/// two different keys of a map the same, such as `1` and `"1"`.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Value {
@@ -28,12 +30,20 @@ pub enum Value {
 }
 
 /// Sets `key` to `value` in `entries`: a new key goes last, and a repeated key keeps its first
-/// position and takes the last value.
-pub(crate) fn insert(entries: &mut Vec<(String, Value)>, key: String, value: Value) {
-    match entries.iter_mut().find(|(existing, _)| *existing == key) {
-        Some(entry) => entry.1 = value,
+/// position and takes the last value. The position of a repeated key, or `None` for a new one.
+pub(crate) fn insert(
+    entries: &mut Vec<(String, Value)>,
+    key: String,
+    value: Value,
+) -> Option<usize> {
+    let held = entries.iter().position(|(existing, _)| *existing == key);
+
+    match held {
+        Some(index) => entries[index].1 = value,
         None => entries.push((key, value)),
     }
+
+    held
 }
 
 impl Serialize for Value {
@@ -134,7 +144,7 @@ fn serialize_int<S: Serializer>(value: i128, serializer: S) -> Result<S::Ok, S::
 
 /// Whether `left` and `right` are the same float: the sign of zero counts, and NaN is equal to
 /// NaN.
-#[cfg(any(feature = "toml", feature = "ron"))]
+#[cfg(any(feature = "toml", feature = "ron", feature = "yaml"))]
 pub(crate) fn same_float(left: f64, right: f64) -> bool {
     left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }

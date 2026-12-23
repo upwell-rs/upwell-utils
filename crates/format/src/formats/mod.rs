@@ -49,6 +49,8 @@ pub use form::Form;
 pub use json::Json;
 #[cfg(feature = "json5")]
 pub use json5::Json5;
+#[cfg(all(feature = "edit", feature = "json5"))]
+pub(crate) use json5::MAX_DEPTH as JSON5_DEPTH;
 #[cfg(feature = "msgpack")]
 pub use msgpack::MessagePack;
 #[cfg(feature = "postcard")]
@@ -81,7 +83,7 @@ pub use yaml::Yaml;
 mod support;
 
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 #[cfg(all(
     test,

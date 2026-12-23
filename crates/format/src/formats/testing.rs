@@ -57,3 +57,17 @@ pub(super) fn decode_error<F: Decode<T>, T>(input: &[u8], kind: FormatErrorKind)
 
     error
 }
+
+/// Runs `check` on a thread with a stack of `bytes`: a small one shows that a reader stops in
+/// time, and a large one holds a parser that recurses in an unoptimized build.
+pub(crate) fn on_stack<R: Send + 'static>(
+    bytes: usize,
+    check: impl FnOnce() -> R + Send + 'static,
+) -> R {
+    std::thread::Builder::new()
+        .stack_size(bytes)
+        .spawn(check)
+        .expect("the thread starts")
+        .join()
+        .expect("the check does not panic")
+}

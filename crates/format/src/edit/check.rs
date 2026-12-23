@@ -6,6 +6,17 @@
 use std::fmt;
 
 use super::Value;
+#[cfg(any(
+    feature = "json",
+    feature = "sonic-rs",
+    feature = "json5",
+    feature = "yaml",
+    feature = "ron",
+    feature = "toml"
+))]
+use crate::Format;
+#[cfg(feature = "json5")]
+use crate::formats::JSON5_DEPTH;
 use crate::{FormatError, FormatId, IntRange, Limits};
 
 /// The reason for a path that crosses a node that is not a map.
@@ -28,6 +39,20 @@ const INTEGRAL_FLOAT: &str = "the format's writer turns a float with no fraction
 
 /// The reason for a map that holds a key twice.
 const DUPLICATE_KEY: &str = "the map repeats this key";
+
+/// The reason for a path through or onto a key the document holds more than once.
+const REPEATED: &str = "a key on the path occurs more than once in its map";
+
+/// The reason for an edit whose written text does not read as the edit. The document stays as it
+/// was.
+#[allow(
+    dead_code,
+    reason = "only the editors that check what they wrote use it"
+)]
+pub(crate) const UNVERIFIED: &str = "the edit cannot be written into the document";
+
+/// The reason for an edit nested past what the format's reader accepts.
+const TOO_DEEP: &str = "the edit is nested deeper than the format reads";
 
 /// One step of a key path: a map key or a sequence index.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -94,10 +119,10 @@ impl std::error::Error for Fault {}
 fn dotted(steps: impl IntoIterator<Item = Segment>) -> String {
     let mut out = String::new();
 
-    for step in steps {
+    for (index, step) in steps.into_iter().enumerate() {
         match step {
             Segment::Key(key) => {
-                if !out.is_empty() {
+                if index > 0 {
                     out.push('.');
                 }
 
@@ -131,8 +156,52 @@ pub(crate) fn root_replaced(format: FormatId) -> FormatError {
     FormatError::data(format).with_reason(ROOT_REPLACED)
 }
 
-/// Checks that `format`, with `limits`, can write `value` as the node at key path `at`, naming
-/// an offending node by its path from the document root.
+/// The only item of `named`, the nodes that a key of `path` names, or `None` when there is none.
+///
+/// # Errors
+///
+/// Returns a `Data` error of `format` at `path` when there is more than one.
+#[allow(dead_code, reason = "only the JSON and YAML editors use it")]
+pub(crate) fn single<T>(
+    format: FormatId,
+    path: &[&str],
+    named: impl IntoIterator<Item = T>,
+) -> Result<Option<T>, FormatError> {
+    let mut named = named.into_iter();
+    let first = named.next();
+
+    match named.next() {
+        Some(_) => Err(shape(format, path, REPEATED)),
+        None => Ok(first),
+    }
+}
+
+/// The most maps and sequences, one inside the other, that the reader of `format` accepts, or
+/// `None` when it has no such limit or is not one of the crate's text formats.
+///
+/// RON's reader accepts 128, and reading a [`Value`] takes two for each map or sequence. TOML's
+/// readers limit headers, dotted keys and values each on their own, and read 80 in any mix of
+/// them, but not 81.
+fn deepest(format: FormatId) -> Option<usize> {
+    match format {
+        #[cfg(feature = "json")]
+        crate::Json::ID => Some(127),
+        #[cfg(feature = "sonic-rs")]
+        crate::SonicJson::ID => Some(254),
+        #[cfg(feature = "json5")]
+        crate::Json5::ID => Some(JSON5_DEPTH),
+        #[cfg(feature = "yaml")]
+        crate::Yaml::ID => Some(128),
+        #[cfg(feature = "ron")]
+        crate::Ron::ID => Some(64),
+        #[cfg(feature = "toml")]
+        crate::Toml::ID => Some(80),
+        _ => None,
+    }
+}
+
+/// Checks that `format`, with `limits`, can write `value` as the node at key path `at` and read
+/// it back at that depth, naming an offending node by its path from the document root.
 ///
 /// # Errors
 ///
@@ -143,7 +212,12 @@ pub(crate) fn check_at(
     at: &[&str],
     value: &Value,
 ) -> Result<(), FormatError> {
-    check(limits, value).map_err(|fault| fault.into_error(format, at))
+    let below = deepest(format)
+        .unwrap_or(usize::MAX)
+        .checked_sub(at.len())
+        .ok_or_else(|| shape(format, at, TOO_DEEP))?;
+
+    check(limits, below, value).map_err(|fault| fault.into_error(format, at))
 }
 
 /// The last key of a non-empty key path, and the keys before it.
@@ -179,16 +253,18 @@ pub(crate) fn split_checked<'p, 'k>(
     split_key(format, path)
 }
 
-/// Checks `value` and its children against `limits`.
-fn check(limits: Limits, value: &Value) -> Result<(), Fault> {
+/// Checks `value` and its children against `limits`, and that it nests at most `levels` maps and
+/// sequences.
+fn check(limits: Limits, levels: usize, value: &Value) -> Result<(), Fault> {
     match value {
+        Value::Seq(_) | Value::Map(_) if levels == 0 => Err(Fault::new(TOO_DEEP)),
         Value::Null if !limits.null => Err(Fault::new(NULL)),
         Value::Int(int) => check_int(limits.ints, *int),
         Value::Float(float) => check_float(limits, *float),
         Value::Seq(items) => items.iter().enumerate().try_for_each(|(index, item)| {
-            check(limits, item).map_err(|fault| fault.under_index(index))
+            check(limits, levels - 1, item).map_err(|fault| fault.under_index(index))
         }),
-        Value::Map(entries) => check_entries(limits, entries),
+        Value::Map(entries) => check_entries(limits, levels - 1, entries),
         _ => Ok(()),
     }
 }
@@ -218,13 +294,14 @@ fn check_float(limits: Limits, float: f64) -> Result<(), Fault> {
     Ok(())
 }
 
-fn check_entries(limits: Limits, entries: &[(String, Value)]) -> Result<(), Fault> {
+/// Checks the keys of `entries` for repeats, and each value as [`check`] does.
+fn check_entries(limits: Limits, levels: usize, entries: &[(String, Value)]) -> Result<(), Fault> {
     for (index, (key, item)) in entries.iter().enumerate() {
         if entries[..index].iter().any(|(earlier, _)| earlier == key) {
             return Err(Fault::new(DUPLICATE_KEY).under_key(key));
         }
 
-        check(limits, item).map_err(|fault| fault.under_key(key))?;
+        check(limits, levels, item).map_err(|fault| fault.under_key(key))?;
     }
 
     Ok(())

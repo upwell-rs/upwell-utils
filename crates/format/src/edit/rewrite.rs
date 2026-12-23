@@ -1,9 +1,11 @@
 //! [`Rewrite`]: the whole-document editor of a format with no layout-keeping one.
 
+use std::error::Error;
 use std::fmt;
 use std::marker::PhantomData;
 
 use super::check::{check_at, not_a_map, split_key};
+use super::value::KEYS_COLLIDE;
 use super::{Document, Value, tree};
 use crate::{Decode, Encode, Format, FormatError, Pretty};
 
@@ -23,6 +25,9 @@ const WRITER_FAILED: &str = "the format's writer failed";
 /// outside the crate names its own writer, for example its compact form, or
 /// `Rewrite<Self, Self>` when the format encodes [`Value`] itself.
 ///
+/// A set value must fit the limits of both `F` and `W`. What the document already held is not
+/// checked, and is written as `W` writes it.
+///
 /// Its `Debug` prints the format, never the document.
 pub struct Rewrite<F, W = Pretty<F>> {
     tree: Value,
@@ -36,12 +41,13 @@ impl<F: Decode<Value>, W> Rewrite<F, W> {
     ///
     /// # Errors
     ///
-    /// Returns `F`'s decode error without its source when `text` does not decode.
+    /// Returns `F`'s decode error without its source when `text` does not decode, which includes
+    /// a map with two different keys that read as the same string (`1` and `"1"` in YAML).
     pub fn open(text: &str) -> Result<Self, FormatError> {
         let tree = if text.trim().is_empty() {
             Value::Map(Vec::new())
         } else {
-            F::decode(text.as_bytes()).map_err(FormatError::without_source)?
+            F::decode(text.as_bytes()).map_err(unsourced)?
         };
 
         Ok(Self {
@@ -49,6 +55,23 @@ impl<F: Decode<Value>, W> Rewrite<F, W> {
             format: PhantomData,
             writer: PhantomData,
         })
+    }
+}
+
+/// `error` without its source. [`Value`]'s own refusal of colliding keys is a `Data` error with
+/// its reason, whatever kind `F` gave it: a reader that also refuses repeated keys, as YAML's
+/// does, may take the text for malformed.
+fn unsourced(error: FormatError) -> FormatError {
+    let collided = error
+        .source()
+        .is_some_and(|source| source.to_string().contains(KEYS_COLLIDE));
+
+    if collided {
+        FormatError::data(error.format())
+            .with_reason(KEYS_COLLIDE)
+            .located(error.location())
+    } else {
+        error.without_source()
     }
 }
 
@@ -60,6 +83,7 @@ where
     fn set(&mut self, path: &[&str], value: &Value) -> Result<(), FormatError> {
         split_key(F::ID, path)?;
         check_at(F::ID, F::LIMITS, path, value)?;
+        check_at(W::ID, W::LIMITS, path, value)?;
 
         tree::set(&mut self.tree, path, value.clone()).map_err(|_| not_a_map(F::ID, path))
     }

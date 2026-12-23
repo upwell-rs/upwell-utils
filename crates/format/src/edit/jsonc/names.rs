@@ -11,7 +11,7 @@ pub(super) enum NameStyle {
     Double,
     /// `'key'`, in JSON5.
     Single,
-    /// `key`, in JSON5, for a key that is an identifier.
+    /// `key`, in JSON5, for a key that is an identifier and not a literal.
     Bare,
 }
 
@@ -57,7 +57,7 @@ impl NameStyle {
     /// `key` as this style writes it, or `None` when it cannot without escapes.
     fn raw(self, key: &str) -> Option<String> {
         match self {
-            Self::Bare if is_identifier(key) => Some(key.to_string()),
+            Self::Bare if is_identifier(key) && !scans_as_literal(key) => Some(key.to_string()),
             Self::Single
                 if key
                     .chars()
@@ -68,6 +68,16 @@ impl NameStyle {
             _ => None,
         }
     }
+}
+
+/// Whether `key` is `true`, `false` or `null`, or one of them followed by `_`, which the parser
+/// scans as the literal and then refuses the rest of. Any other key that starts with one, such as
+/// `nullable`, scans as a name.
+fn scans_as_literal(key: &str) -> bool {
+    ["true", "false", "null"]
+        .iter()
+        .filter_map(|literal| key.strip_prefix(literal))
+        .any(|rest| rest.is_empty() || rest.starts_with('_'))
 }
 
 /// Whether `key` is an ASCII identifier, which JSON5 writes without quotes.

@@ -201,3 +201,50 @@ fn a_map_key_inside_some_reads_as_the_key() {
 
     assert_eq!(read, map(vec![("1", string("a")), ("b", string("c"))]));
 }
+
+#[cfg(feature = "yaml")]
+#[test]
+fn different_yaml_keys_that_read_as_the_same_string_are_refused() {
+    use crate::{Decode, Yaml};
+
+    let read = |text: &str| <Yaml as Decode<Value>>::decode(text.as_bytes());
+
+    for text in ["1: a\n\"1\": b\n", "true: a\n'true': b\n", "1.0: a\n1: b\n"] {
+        let error = read(text).expect_err("one of the entries would be lost");
+        let source = error.source().expect("the reader's error").to_string();
+
+        assert_eq!(error.kind(), FormatErrorKind::Data, "{text}");
+        assert!(
+            source.contains("two different keys of a map read as the same string"),
+            "{source}"
+        );
+    }
+
+    assert_eq!(
+        read("1: a\n0x1: b\n").expect("the same key twice reads"),
+        map(vec![("1", string("b"))])
+    );
+    assert_eq!(
+        read("a: 1\n'a': 2\n").expect("the same key twice reads"),
+        map(vec![("a", Value::Int(2))])
+    );
+}
+
+#[cfg(feature = "ron")]
+#[test]
+fn different_ron_keys_that_read_as_the_same_string_are_refused() {
+    for text in ["{1.0: 1, 1: 2}", "{'a': 1, \"a\": 2}", "{Some(1): 1, 1: 2}"] {
+        let error = ron::from_str::<Value>(text).expect_err("one of the entries would be lost");
+
+        assert!(
+            error
+                .to_string()
+                .contains("two different keys of a map read as the same string"),
+            "{error}"
+        );
+    }
+
+    let repeated: Value = ron::from_str("{1: 1, 1: 2}").expect("the same key twice reads");
+
+    assert_eq!(repeated, map(vec![("1", Value::Int(2))]));
+}

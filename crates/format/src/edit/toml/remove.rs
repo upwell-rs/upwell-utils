@@ -4,7 +4,7 @@
 use super::inline;
 use super::layout::{Layout, Shape, StatementId};
 use super::render::header_text;
-use super::set::{Refusal, parse_value};
+use super::set::{Refusal, value_text};
 use super::splice::{Change, Insert, Splice};
 use super::statement::{Step, keys};
 
@@ -49,23 +49,17 @@ fn removed(
     Ok(Change::Lines(splice))
 }
 
-/// What removing `rest` below the inline table at `at` changes: the inline table, written again
-/// with its spacing.
+/// What removing `rest` below the inline table at `at` changes, or `None` when
+/// the table holds nothing there.
 fn remove_inline(
     layout: &Layout<'_>,
     at: &[Step<'_>],
     rest: &[&str],
 ) -> Result<Option<Change>, Refusal> {
-    let (span, mut edited) = parse_value(layout, at)?;
+    let (span, table) = value_text(layout, at)?;
+    let removed = inline::remove(table, rest)?;
 
-    if !inline::remove(&mut edited, rest) {
-        return Ok(None);
-    }
-
-    Ok(Some(Change::Value {
-        span,
-        text: edited.to_string(),
-    }))
+    Ok(removed.map(|text| Change::Value { span, text }))
 }
 
 /// Whether removing the only entry of the table at `table` leaves it empty with no header of
