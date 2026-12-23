@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::SonicJson;
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, FormatError, FormatErrorKind};
 
 /// A two-field record the `sonic-rs` tests encode and decode.
@@ -26,6 +27,11 @@ fn sonic_json_round_trips() {
     let decoded = <SonicJson as Decode<Point>>::decode(&bytes).expect("the encoded point decodes");
 
     assert_eq!(decoded, point);
+}
+
+#[test]
+fn sonic_json_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<SonicJson>();
 }
 
 #[test]

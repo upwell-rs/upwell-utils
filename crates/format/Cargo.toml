@@ -24,6 +24,7 @@ postcard = ["serde", "dep:postcard"]
 json5 = ["serde", "dep:json5"]
 ron = ["serde", "dep:ron"]
 sonic-rs = ["serde", "dep:sonic-rs"]
+float_roundtrip = ["serde_json?/float_roundtrip"]
 
 [dependencies]
 json5 = { workspace = true, optional = true }

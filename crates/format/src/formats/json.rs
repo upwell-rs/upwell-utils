@@ -8,6 +8,12 @@ use crate::formats::support::{data_from, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON: `.json`, `application/json`.
+///
+/// By default `serde_json` may read a float slightly off, usually by one bit,
+/// mostly one with 16 or 17 significant digits or a large exponent. With the
+/// `float_roundtrip` feature every float decodes to the nearest `f64`, so an
+/// encoded float reads back unchanged, and parsing floats is slower. Cargo shares
+/// the feature with every other user of `serde_json` in the build.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Json;
 
@@ -57,3 +63,6 @@ fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
 
     Location::of_offset(bytes, line_start + column.saturating_sub(1))
 }
+
+#[cfg(all(test, feature = "float_roundtrip"))]
+mod tests;

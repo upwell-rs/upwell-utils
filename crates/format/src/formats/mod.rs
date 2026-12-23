@@ -1,5 +1,13 @@
 //! The serde formats, each behind a feature of the same name.
 
+#[cfg(all(
+    test,
+    any(
+        all(feature = "json", feature = "float_roundtrip"),
+        feature = "sonic-rs"
+    )
+))]
+mod float_sweep;
 #[cfg(feature = "json")]
 mod json;
 #[cfg(feature = "json5")]

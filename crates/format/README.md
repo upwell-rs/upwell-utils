@@ -28,10 +28,17 @@ Requires Rust 1.88 (`json5` uses let chains).
 | `ron`      | `Ron`      | `ron`      | `ron`         | none                     |
 | `sonic-rs` | `SonicJson` | `sonic-json` | `json`      | `application/json`       |
 
-The formats are serde formats behind these features, and each feature implies `serde`. `serde`
+The formats are serde formats behind these features, and each format feature implies `serde`. `serde`
 alone turns on no format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
 form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
 and `Yaml`.
+
+The `float_roundtrip` feature is off by default and adds no format. Without it, `serde_json` may
+read a float slightly off in `Json`, usually by one bit, mostly one with 16 or 17 significant digits
+or a large exponent. With it, every float decodes to the nearest `f64`, so an encoded one reads back unchanged, and parsing floats is slower. It turns on
+`serde_json`'s feature of the same name, which cargo shares with every other user of `serde_json` in
+the build, and it does not turn on `json`. `Json5`, `SonicJson`, `Ron`, `Toml`, `Yaml` and
+`Postcard` read floats back exactly without it.
 
 `Json5` reads everything JSON does, so it is lenient and also claims `json` and
 `application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so

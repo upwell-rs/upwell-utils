@@ -39,7 +39,7 @@ test-config:
 # upwell-format with no features, each feature alone, and all of them (the CI matrix).
 format-features:
     cargo test -p upwell-format --no-default-features --locked
-    for feature in serde json toml yaml postcard json5 ron sonic-rs; do \
+    for feature in serde json toml yaml postcard json5 ron sonic-rs float_roundtrip json,float_roundtrip; do \
         cargo test -p upwell-format --no-default-features --features "$feature" --locked || exit 1; \
     done
     cargo test -p upwell-format --all-features --locked

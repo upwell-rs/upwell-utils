@@ -52,6 +52,8 @@ jobs:
           - { name: json5, flags: --no-default-features --features json5 }
           - { name: ron, flags: --no-default-features --features ron }
           - { name: sonic-rs, flags: --no-default-features --features sonic-rs }
+          - { name: float_roundtrip, flags: --no-default-features --features float_roundtrip }
+          - { name: "json,float_roundtrip", flags: "--no-default-features --features json,float_roundtrip" }
           - { name: all features, flags: --all-features }
     steps:
       - uses: actions/checkout@v6
