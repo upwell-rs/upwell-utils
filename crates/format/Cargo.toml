@@ -6,7 +6,7 @@ readme = "README.md"
 keywords = ["format", "codec", "serialization", "media-type", "encode"]
 categories = ["encoding", "data-structures"]
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.88"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -21,12 +21,19 @@ json = ["serde", "dep:serde_json"]
 toml = ["serde", "dep:toml"]
 yaml = ["serde", "dep:serde_yaml_ng"]
 postcard = ["serde", "dep:postcard"]
+json5 = ["serde", "dep:json5"]
+ron = ["serde", "dep:ron"]
+sonic-rs = ["serde", "dep:sonic-rs"]
+float_roundtrip = ["serde_json?/float_roundtrip"]
 
 [dependencies]
+json5 = { workspace = true, optional = true }
 postcard = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
+sonic-rs = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 
 [dev-dependencies]

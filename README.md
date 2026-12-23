@@ -22,7 +22,7 @@ The crates are added under `crates/` one at a time; see each crate's README.
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The minimum supported Rust version is 1.85.
+See [CONTRIBUTING.md](CONTRIBUTING.md). The workspace's minimum supported Rust version is 1.85, and `upwell-format` needs 1.88.
 
 ## License
 

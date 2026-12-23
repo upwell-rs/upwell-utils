@@ -14,7 +14,9 @@ pub trait Format: 'static {
     const EXTENSIONS: &'static [&'static str] = &[];
 
     /// The media types that name this format (`"application/json"`), matched on the essence,
-    /// ignoring case and parameters.
+    /// ignoring case and parameters. For a [lenient](Self::LENIENT) format the first is its own
+    /// type and the rest are claimed for reading only: negotiation offers the format only for the
+    /// first.
     const MEDIA_TYPES: &'static [&'static str] = &[];
 
     /// What a document of the format can hold and read back. Defaults to [`Limits::ANY`].
@@ -23,7 +25,9 @@ pub trait Format: 'static {
     /// Whether the format reads a superset of what the other formats sharing its names read, as
     /// JSON5 does over JSON.
     ///
-    /// A lenient format is preferred for reading and avoided for writing.
+    /// A lenient format is preferred for reading and avoided for writing. Negotiation offers it
+    /// only for the first of its [media types](Self::MEDIA_TYPES), so it never answers a request
+    /// for a stricter type it merely reads.
     const LENIENT: bool = false;
 }
 

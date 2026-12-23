@@ -22,18 +22,23 @@ macro_rules! enabled_chain {
 }
 
 enabled_chain!(crate::Nil;
-    Step4 = ("postcard", crate::formats::Postcard),
-    Step3 = ("yaml", crate::formats::Yaml),
-    Step2 = ("toml", crate::formats::Toml),
-    Step1 = ("json", crate::formats::Json)
+    Step7 = ("postcard", crate::formats::Postcard),
+    Step6 = ("ron", crate::formats::Ron),
+    Step5 = ("yaml", crate::formats::Yaml),
+    Step4 = ("toml", crate::formats::Toml),
+    Step3 = ("json5", crate::formats::Json5),
+    Step2 = ("json", crate::formats::Json),
+    Step1 = ("sonic-rs", crate::formats::SonicJson)
 );
 
-/// Every format whose feature is on, in the order `Json`, `Toml`, `Yaml`, `Postcard`, as a
-/// [`Cons`](crate::Cons) list ending in [`Nil`](crate::Nil).
+/// Every format whose feature is on, in the order `SonicJson`, `Json`, `Json5`, `Toml`, `Yaml`,
+/// `Ron`, `Postcard`, as a [`Cons`](crate::Cons) list ending in [`Nil`](crate::Nil).
 ///
-/// With all four features on, it is `Cons<Json, Cons<Toml, Cons<Yaml, Cons<Postcard, Nil>>>>`;
-/// with none on, it is `Nil`. An earlier format wins a [`Key`](crate::Key) that a later one
-/// also claims, so `Json` wins a key that is shared with a later format.
+/// With none on, it is `Nil`. An earlier format wins a [`Key`](crate::Key) that a later one
+/// also claims, unless leniency decides: [`find_reader`](crate::FormatSet::find_reader) prefers
+/// `Json5` for the JSON names and [`find_writer`](crate::FormatSet::find_writer) prefers
+/// `SonicJson`, or `Json` without it. `SonicJson` is ahead of `Json`, so turning on `sonic-rs`
+/// takes over plain JSON in both directions.
 ///
 /// Its length depends on the features of the build; use it with [`FormatSet`](crate::FormatSet)
 /// to look a format up among the enabled ones.

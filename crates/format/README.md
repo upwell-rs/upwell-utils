@@ -16,26 +16,55 @@ A format core. A `Format` names a data format by id, file extensions and media t
 
 ## Features
 
+Requires Rust 1.88 (`json5` uses let chains).
+
 | Feature    | Format     | Id         | Extensions    | Media type               |
 |------------|------------|------------|---------------|--------------------------|
 | `json`     | `Json`     | `json`     | `json`        | `application/json`       |
 | `toml`     | `Toml`     | `toml`     | `toml`        | `application/toml`       |
 | `yaml`     | `Yaml`     | `yaml`     | `yaml`, `yml` | `application/yaml`       |
 | `postcard` | `Postcard` | `postcard` | none          | `application/x-postcard` |
+| `json5`    | `Json5`    | `json5`    | `json5`, `json` | `application/json5`, `application/json` |
+| `ron`      | `Ron`      | `ron`      | `ron`         | none                     |
+| `sonic-rs` | `SonicJson` | `sonic-json` | `json`      | `application/json`       |
 
-The four formats are serde formats behind these features, and each feature implies `serde`.
-`serde` alone turns on no format.
+The formats are serde formats behind these features, and each format feature implies `serde`. `serde`
+alone turns on no format. `Pretty<F>` is a format with `F`'s identity that writes `F`'s pretty
+form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
+and `Yaml`.
 
-`Enabled` is the set of the formats whose feature is on, in the order `Json`, `Toml`, `Yaml`,
-`Postcard`, as a `Cons` list ending in `Nil`. With no format feature on, it is `Nil`.
+The `float_roundtrip` feature is off by default and adds no format. It turns on the exact-float mode
+of every enabled parser that has one, today only `serde_json`'s `float_roundtrip`, for `Json`.
+Without it, `Json` may read a float slightly off, usually by one bit, mostly one with 16 or 17
+significant digits or a large exponent. With it, every float decodes to the nearest `f64`, so an
+encoded finite `f64` reads back unchanged, and parsing floats is slower. It does not turn on `json`,
+and cargo shares `serde_json`'s feature with every other user of `serde_json` in the build.
+
+`Json5`, `Ron`, `Toml`, `Yaml`, `Postcard` and `SonicJson` need no feature: a finite `f64` they
+write reads back unchanged into an `f64`. `SonicJson` is the exception for `-0.0`, which it reads as
+`0.0`. `Json5` writes `1.0` as `1`, so only a float target gets it back as a float. `Json` and
+`SonicJson` write NaN and the infinities as `null`.
+
+`Json5` reads everything JSON does, so it is lenient and also claims `json` and
+`application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so
+comments, trailing commas and unquoted keys are accepted. `Json5` writes a `.json` file only
+when no strict JSON format (`SonicJson`, `Json`) is enabled, so JSON5-only syntax is not written
+where JSON is expected while a strict format can write it.
+
+`Enabled` is the set of the formats whose feature is on, in the order `SonicJson`, `Json`,
+`Json5`, `Toml`, `Yaml`, `Ron`, `Postcard`, as a `Cons` list ending in `Nil`. With no format
+feature on, it is `Nil`. `SonicJson` comes before `Json`, so turning on `sonic-rs` takes over plain
+JSON in both directions.
 
 ```rust
 use upwell_format::{Enabled, FormatSet, Key};
 
-#[cfg(feature = "json")]
-assert_eq!(<Enabled as FormatSet>::find_reader(Key::Extension("json")), Some(0));
-#[cfg(all(feature = "json", feature = "toml"))]
-assert_eq!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")), Some(1));
+#[cfg(feature = "yaml")]
+assert!(<Enabled as FormatSet>::find_reader(Key::Extension("yml")).is_some());
+#[cfg(feature = "toml")]
+assert!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")).is_some());
+#[cfg(not(feature = "postcard"))]
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::Id("postcard")), None);
 ```
 
 ## Example
@@ -114,7 +143,7 @@ build one from `Limits::ANY` with the `with_*` builders, such as `Limits::ANY.wi
 ## Lenient formats
 
 `Format::LENIENT` marks a format that reads a superset of what other formats sharing its names read,
-as JSON5 does over JSON (JSON5 lands in a later release). `FormatSet::find_reader` prefers the
+as JSON5 does over JSON. `FormatSet::find_reader` prefers the
 first lenient format claiming a key, so a file is read leniently; `FormatSet::find_writer` prefers
 the first strict one, so output is written strictly. Without a lenient format both pick the first
 claimant.
@@ -146,7 +175,8 @@ assert_eq!(<Set as FormatSet>::find_writer(Key::Extension("cfg")), Some(0));
 
 `FormatSet::negotiate` picks the format to write for an `Accept` header: `q` weights count, `*/*`
 and `type/*` rank below an exact match, `q=0` excludes a type, and a strict format beats a lenient
-one of the same weight. The free `negotiate` does the same for any list of offers. A missing header
+one of the same weight. A lenient format is offered only for the first of its media types, so
+`application/json` is never answered with JSON5. The free `negotiate` does the same for any list of offers. A missing header
 picks the first offer for the free `negotiate` and the first strict format for
 `FormatSet::negotiate`, and `None` means nothing fits.
 
@@ -192,7 +222,7 @@ assert_eq!(<Shout as EncodeWith<str, bool>>::encode_with("hi", &true).expect("en
 
 A feature gates a dependency, not a concept. Names such as extensions and media types are never
 feature-gated, because unused consts cost nothing; only the code that needs a parser crate sits
-behind its feature.
+behind its feature. `float_roundtrip` is the exception: it only turns on a feature of a dependency.
 
 ## Claiming an extension
 
