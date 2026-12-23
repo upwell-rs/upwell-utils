@@ -12,7 +12,7 @@ A format core. A `Format` names a data format by id, file extensions and media t
 - The error has no status code. A protocol maps it to its own.
 - `FormatSet` is an ordered list of formats: a tuple of one to six formats, `Cons<H, Tl>` ending in
   `Nil`, or a single format. `EncodeSet` and `DecodeSet` encode or decode with the format at an
-  index that `FormatSet::find` returned.
+  index that `FormatSet::find_reader` or `FormatSet::find_writer` returned.
 
 ## Features
 
@@ -33,9 +33,9 @@ The four formats are serde formats behind these features, and each feature impli
 use upwell_format::{Enabled, FormatSet, Key};
 
 #[cfg(feature = "json")]
-assert_eq!(<Enabled as FormatSet>::find(Key::Extension("json")), Some(0));
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::Extension("json")), Some(0));
 #[cfg(all(feature = "json", feature = "toml"))]
-assert_eq!(<Enabled as FormatSet>::find(Key::MediaType("application/toml")), Some(1));
+assert_eq!(<Enabled as FormatSet>::find_reader(Key::MediaType("application/toml")), Some(1));
 ```
 
 ## Example
@@ -101,6 +101,139 @@ assert_eq!(
         .to_string(),
     "hex: syntax error"
 );
+```
+
+## Limits
+
+`Format::LIMITS` says what a format's writer can hold, as `Limits`: whether it writes null, which
+integers (`IntRange`), non-finite floats, floats with no fraction as floats, and whether the root
+must be a map. A caller checks a value against it before writing. The default is `Limits::ANY`, and
+`FormatSet::limits` reads the limits of the format at an index. `Limits` is `#[non_exhaustive]`, so
+build one from `Limits::ANY` with the `with_*` builders, such as `Limits::ANY.with_null(false)`.
+
+## Lenient formats
+
+`Format::LENIENT` marks a format that reads a superset of what other formats sharing its names read,
+as JSON5 does over JSON (JSON5 lands in a later release). `FormatSet::find_reader` prefers the
+first lenient format claiming a key, so a file is read leniently; `FormatSet::find_writer` prefers
+the first strict one, so output is written strictly. Without a lenient format both pick the first
+claimant.
+
+```rust
+use upwell_format::{Format, FormatId, FormatSet, Key};
+
+struct Strict;
+struct Loose;
+
+impl Format for Strict {
+    const ID: FormatId = FormatId::new("strict");
+    const EXTENSIONS: &'static [&'static str] = &["cfg"];
+}
+
+impl Format for Loose {
+    const ID: FormatId = FormatId::new("loose");
+    const EXTENSIONS: &'static [&'static str] = &["cfg"];
+    const LENIENT: bool = true;
+}
+
+type Set = (Strict, Loose);
+
+assert_eq!(<Set as FormatSet>::find_reader(Key::Extension("cfg")), Some(1));
+assert_eq!(<Set as FormatSet>::find_writer(Key::Extension("cfg")), Some(0));
+```
+
+## Accept negotiation
+
+`FormatSet::negotiate` picks the format to write for an `Accept` header: `q` weights count, `*/*`
+and `type/*` rank below an exact match, `q=0` excludes a type, and a strict format beats a lenient
+one of the same weight. The free `negotiate` does the same for any list of offers. A missing header
+picks the first offer for the free `negotiate` and the first strict format for
+`FormatSet::negotiate`, and `None` means nothing fits.
+
+```rust
+use upwell_format::negotiate;
+
+let offers: [&[&str]; 2] = [&["application/json"], &["application/toml"]];
+let accept = "application/toml, application/json;q=0.5";
+
+assert_eq!(negotiate(Some(accept), offers.len(), |i| offers[i]), Some(1));
+assert_eq!(negotiate(None, offers.len(), |i| offers[i]), Some(0));
+assert_eq!(negotiate(Some("text/html"), offers.len(), |i| offers[i]), None);
+```
+
+## Encoding with a context
+
+`EncodeWith<T, C>` is `Encode<T>` plus a per-call context `C`, such as the request parts an HTTP
+framework has at hand. Every `Encode<T>` format implements it and ignores the context.
+`EncodeWithSet` encodes with the format at an index. A format that reads the context implements
+`EncodeWith` instead of `Encode`, since the two impls would overlap.
+
+```rust
+use upwell_format::{Encode, EncodeWith, Format, FormatError, FormatId};
+
+struct Shout;
+
+impl Format for Shout {
+    const ID: FormatId = FormatId::new("shout");
+}
+
+impl EncodeWith<str, bool> for Shout {
+    fn encode_with(value: &str, loud: &bool) -> Result<Vec<u8>, FormatError> {
+        let text = if *loud { value.to_uppercase() } else { value.to_owned() };
+
+        Ok(text.into_bytes())
+    }
+}
+
+assert_eq!(<Shout as EncodeWith<str, bool>>::encode_with("hi", &true).expect("encodes"), b"HI");
+```
+
+## Features gate dependencies, not concepts
+
+A feature gates a dependency, not a concept. Names such as extensions and media types are never
+feature-gated, because unused consts cost nothing; only the code that needs a parser crate sits
+behind its feature.
+
+## Claiming an extension
+
+A unit type can wrap a format to claim its own extension. `Conf` below claims `conf` with its own
+id, delegates `Encode` and `Decode` to `Toml`, and copies `Toml::LIMITS`.
+
+```rust
+# #[cfg(feature = "toml")]
+# fn main() {
+use upwell_format::{Decode, Encode, Format, FormatError, FormatId, Key, Toml};
+
+struct Conf;
+
+impl Format for Conf {
+    const ID: FormatId = FormatId::new("conf");
+    const EXTENSIONS: &'static [&'static str] = &["conf"];
+    const LIMITS: upwell_format::Limits = Toml::LIMITS;
+}
+
+impl<T: serde::Serialize + ?Sized> Encode<T> for Conf {
+    fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        Toml::encode(value)
+    }
+}
+
+impl<T: serde::de::DeserializeOwned> Decode<T> for Conf {
+    fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        Toml::decode(bytes)
+    }
+}
+
+assert!(Key::Extension("conf").matches::<Conf>());
+
+let value = std::collections::BTreeMap::from([("name", "demo")]);
+let bytes = <Conf as Encode<_>>::encode(&value).expect("a map encodes as TOML");
+
+assert_eq!(bytes, b"name = \"demo\"\n");
+assert_eq!(Conf::LIMITS, Toml::LIMITS);
+# }
+# #[cfg(not(feature = "toml"))]
+# fn main() {}
 ```
 
 No dependencies without features; each format feature adds its serde crate.

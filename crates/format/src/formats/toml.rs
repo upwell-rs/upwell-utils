@@ -1,10 +1,14 @@
 //! TOML through `toml`.
 
+mod reason;
+#[cfg(test)]
+mod tests;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::{data_from, location_at, syntax_at};
-use crate::{Decode, Encode, Format, FormatError, FormatId, Location};
+use crate::formats::support::{data_at, data_from, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// TOML: `.toml`, `application/toml`.
 ///
@@ -18,6 +22,13 @@ impl Format for Toml {
     const ID: FormatId = FormatId::new("toml");
     const EXTENSIONS: &'static [&'static str] = &["toml"];
     const MEDIA_TYPES: &'static [&'static str] = &["application/toml"];
+    const LIMITS: Limits = Limits {
+        null: false,
+        ints: IntRange::I64,
+        non_finite: true,
+        integral_floats: true,
+        root_map: true,
+    };
 }
 
 impl<T: Serialize + ?Sized> Encode<T> for Toml {
@@ -30,25 +41,35 @@ impl<T: Serialize + ?Sized> Encode<T> for Toml {
 
 impl<T: DeserializeOwned> Decode<T> for Toml {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
-        let text = std::str::from_utf8(bytes)
-            .map_err(|e| syntax_at(Self::ID, Some(location_at(bytes, e.valid_up_to())), e))?;
+        let text = std::str::from_utf8(bytes).map_err(|e| {
+            syntax_at(
+                Self::ID,
+                Some(Location::of_offset(bytes, e.valid_up_to())),
+                e,
+            )
+        })?;
 
         toml::from_str(text).map_err(|e| match toml::from_str::<toml::Table>(text) {
-            Err(syntax) => syntax_at(Self::ID, locate(bytes, &syntax), syntax),
-            Ok(_) => {
-                let location = locate(bytes, &e);
-                let error = data_from(Self::ID, e);
-
-                match location {
-                    Some(location) => error.with_location(location),
-                    None => error,
-                }
-            }
+            Err(syntax) => syntax_error(bytes, syntax),
+            Ok(_) => data_at(Self::ID, locate(bytes, &e), e),
         })
     }
 }
 
 /// The location of `error`'s span, when it has one.
 fn locate(bytes: &[u8], error: &toml::de::Error) -> Option<Location> {
-    error.span().map(|span| location_at(bytes, span.start))
+    error
+        .span()
+        .map(|span| Location::of_offset(bytes, span.start))
+}
+
+/// `syntax` as a located syntax error, with the fixed reason when its description is a known one.
+fn syntax_error(bytes: &[u8], syntax: toml::de::Error) -> FormatError {
+    let reason = reason::known(syntax.message());
+    let error = syntax_at(Toml::ID, locate(bytes, &syntax), syntax);
+
+    match reason {
+        Some(reason) => error.with_reason(reason),
+        None => error,
+    }
 }

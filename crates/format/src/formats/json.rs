@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 
-use crate::formats::{data_from, location_at, syntax_at};
-use crate::{Decode, Encode, Format, FormatError, FormatId, Location};
+use crate::formats::support::{data_from, syntax_at};
+use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON: `.json`, `application/json`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -15,6 +15,13 @@ impl Format for Json {
     const ID: FormatId = FormatId::new("json");
     const EXTENSIONS: &'static [&'static str] = &["json"];
     const MEDIA_TYPES: &'static [&'static str] = &["application/json"];
+    const LIMITS: Limits = Limits {
+        null: true,
+        ints: IntRange::I64OrU64,
+        non_finite: false,
+        integral_floats: true,
+        root_map: false,
+    };
 }
 
 impl<T: Serialize + ?Sized> Encode<T> for Json {
@@ -39,9 +46,8 @@ impl<T: DeserializeOwned> Decode<T> for Json {
 /// The character location of `serde_json`'s 1-based `line` and byte `column`.
 ///
 /// `serde_json`'s column is the 1-based byte of the last byte it read, so the
-/// location counts characters up to and including that byte, which gives the
-/// character it belongs to. The column is clamped to 1, which is what
-/// `serde_json` leaves out for empty input.
+/// location is the character that byte belongs to. A column of 0, which
+/// `serde_json` leaves for empty input, is the start of the line.
 fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
     let line_start: usize = bytes
         .split_inclusive(|&b| b == b'\n')
@@ -49,10 +55,5 @@ fn locate(bytes: &[u8], line: usize, column: usize) -> Location {
         .map(<[u8]>::len)
         .sum();
 
-    let at = location_at(bytes, line_start + column);
-
-    Location {
-        line: at.line,
-        column: (at.column - 1).max(1),
-    }
+    Location::of_offset(bytes, line_start + column.saturating_sub(1))
 }
