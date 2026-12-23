@@ -12,8 +12,11 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 /// By default `serde_json` may read a float slightly off, usually by one bit,
 /// mostly one with 16 or 17 significant digits or a large exponent. With the
 /// `float_roundtrip` feature every float decodes to the nearest `f64`, so an
-/// encoded float reads back unchanged, and parsing floats is slower. Cargo shares
-/// the feature with every other user of `serde_json` in the build.
+/// encoded finite `f64` reads back unchanged, and parsing floats is slower. The
+/// feature turns on `serde_json`'s `float_roundtrip`, which cargo shares with
+/// every other user of `serde_json` in the build.
+///
+/// NaN and the infinities are written as `null`, with or without the feature.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Json;
 

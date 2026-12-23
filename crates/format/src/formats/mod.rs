@@ -4,7 +4,12 @@
     test,
     any(
         all(feature = "json", feature = "float_roundtrip"),
-        feature = "sonic-rs"
+        feature = "json5",
+        feature = "postcard",
+        feature = "ron",
+        feature = "sonic-rs",
+        feature = "toml",
+        feature = "yaml"
     )
 ))]
 mod float_sweep;

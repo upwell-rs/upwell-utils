@@ -28,3 +28,6 @@ impl<T: DeserializeOwned> Decode<T> for Postcard {
         postcard::from_bytes(bytes).map_err(|e| data_from(Self::ID, e))
     }
 }
+
+#[cfg(test)]
+mod tests;

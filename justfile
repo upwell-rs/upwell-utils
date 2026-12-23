@@ -36,7 +36,7 @@ test-config:
     cargo nextest show-config version --profile ci
     cargo nextest show-config test-groups --workspace --all-features --locked --profile ci
 
-# upwell-format with no features, each feature alone, and all of them (the CI matrix).
+# upwell-format with no features, each feature alone, the json,float_roundtrip pair, and all of them (the CI matrix).
 format-features:
     cargo test -p upwell-format --no-default-features --locked
     for feature in serde json toml yaml postcard json5 ron sonic-rs float_roundtrip json,float_roundtrip; do \

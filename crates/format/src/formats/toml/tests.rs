@@ -1,5 +1,8 @@
+//! Tests for `Toml`.
+
 use serde::Deserialize;
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, FormatErrorKind, Toml};
 
 /// A record the TOML tests decode into.
@@ -27,4 +30,9 @@ fn data_error_has_no_reason() {
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
     assert_eq!(error.reason(), None);
+}
+
+#[test]
+fn toml_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Toml>(&[]);
 }

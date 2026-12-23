@@ -1,3 +1,5 @@
+//! Tests for `SonicJson`.
+
 use serde::{Deserialize, Serialize};
 
 use super::SonicJson;
@@ -31,7 +33,14 @@ fn sonic_json_round_trips() {
 
 #[test]
 fn sonic_json_floats_round_trip_to_the_same_bits() {
-    assert_floats_round_trip::<SonicJson>();
+    assert_floats_round_trip::<SonicJson>(&[-0.0]);
+}
+
+#[test]
+fn sonic_json_reads_negative_zero_as_zero() {
+    let decoded = <SonicJson as Decode<f64>>::decode(b"-0.0").expect("a float decodes");
+
+    assert_eq!(decoded.to_bits(), 0.0_f64.to_bits());
 }
 
 #[test]

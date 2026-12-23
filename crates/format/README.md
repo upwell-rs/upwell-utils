@@ -33,12 +33,17 @@ alone turns on no format. `Pretty<F>` is a format with `F`'s identity that write
 form; it needs no feature of its own, and it encodes only for `Json`, `SonicJson`, `Ron`, `Toml`
 and `Yaml`.
 
-The `float_roundtrip` feature is off by default and adds no format. Without it, `serde_json` may
-read a float slightly off in `Json`, usually by one bit, mostly one with 16 or 17 significant digits
-or a large exponent. With it, every float decodes to the nearest `f64`, so an encoded one reads back unchanged, and parsing floats is slower. It turns on
-`serde_json`'s feature of the same name, which cargo shares with every other user of `serde_json` in
-the build, and it does not turn on `json`. `Json5`, `SonicJson`, `Ron`, `Toml`, `Yaml` and
-`Postcard` read floats back exactly without it.
+The `float_roundtrip` feature is off by default and adds no format. It turns on the exact-float mode
+of every enabled parser that has one, today only `serde_json`'s `float_roundtrip`, for `Json`.
+Without it, `Json` may read a float slightly off, usually by one bit, mostly one with 16 or 17
+significant digits or a large exponent. With it, every float decodes to the nearest `f64`, so an
+encoded finite `f64` reads back unchanged, and parsing floats is slower. It does not turn on `json`,
+and cargo shares `serde_json`'s feature with every other user of `serde_json` in the build.
+
+`Json5`, `Ron`, `Toml`, `Yaml`, `Postcard` and `SonicJson` need no feature: a finite `f64` they
+write reads back unchanged into an `f64`. `SonicJson` is the exception for `-0.0`, which it reads as
+`0.0`. `Json5` writes `1.0` as `1`, so only a float target gets it back as a float. `Json` and
+`SonicJson` write NaN and the infinities as `null`.
 
 `Json5` reads everything JSON does, so it is lenient and also claims `json` and
 `application/json`: with the `json5` feature on, a `.json` file reads through `Json5`, so
@@ -217,7 +222,7 @@ assert_eq!(<Shout as EncodeWith<str, bool>>::encode_with("hi", &true).expect("en
 
 A feature gates a dependency, not a concept. Names such as extensions and media types are never
 feature-gated, because unused consts cost nothing; only the code that needs a parser crate sits
-behind its feature.
+behind its feature. `float_roundtrip` is the exception: it only turns on a feature of a dependency.
 
 ## Claiming an extension
 

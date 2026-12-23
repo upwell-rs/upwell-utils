@@ -54,3 +54,6 @@ fn locate(error: &serde_yaml_ng::Error) -> Option<Location> {
         column: at.column(),
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,8 @@
+//! Tests for `Json5`.
+
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, FormatError, FormatErrorKind, Json5};
 
 /// A two-field record the tests encode and decode.
@@ -328,4 +331,9 @@ fn json5_parse_and_end_of_input_errors_agree_on_the_line() {
         assert_eq!(parse_line, 2, "{terminator:?}");
         assert_eq!(end_line, parse_line, "{terminator:?}");
     }
+}
+
+#[test]
+fn json5_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Json5>(&[]);
 }

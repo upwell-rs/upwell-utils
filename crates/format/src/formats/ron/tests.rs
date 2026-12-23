@@ -1,5 +1,8 @@
+//! Tests for `Ron`.
+
 use serde::{Deserialize, Serialize};
 
+use crate::formats::float_sweep::assert_floats_round_trip;
 use crate::{Decode, Encode, FormatError, FormatErrorKind, Ron};
 
 /// A two-field record the tests encode and decode.
@@ -43,4 +46,9 @@ fn ron_wrong_type_is_a_data_error() {
     let error = decode_error(b"Point(x: \"a\", y: 2)");
 
     assert_eq!(error.kind(), FormatErrorKind::Data);
+}
+
+#[test]
+fn ron_floats_round_trip_to_the_same_bits() {
+    assert_floats_round_trip::<Ron>(&[]);
 }

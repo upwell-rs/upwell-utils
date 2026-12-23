@@ -11,6 +11,8 @@ use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Loc
 ///
 /// It is ahead of `Json` in [`Enabled`](crate::Enabled), so turning on
 /// `sonic-rs` takes over plain JSON in both directions.
+///
+/// It reads `-0.0` as `0.0`: `sonic-rs` drops the sign of a negative zero.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SonicJson;
 

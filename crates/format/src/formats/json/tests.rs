@@ -25,5 +25,5 @@ fn json_decodes_a_float_to_the_nearest_f64() {
 
 #[test]
 fn json_floats_round_trip_to_the_same_bits() {
-    assert_floats_round_trip::<Json>();
+    assert_floats_round_trip::<Json>(&[]);
 }
