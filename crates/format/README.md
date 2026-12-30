@@ -233,7 +233,10 @@ does. A hand-written `impl Encode<Money> for Json` covers the whole body only, s
 nobody to add `Vec<Money>` to it.
 
 Rules say which formats a conversion is for: `Any`, `Text`, `Binary`, a format, or a tuple of
-formats. The first listed rule that applies is used, and a format with no rule is a data error.
+formats. The first listed rule that applies is used, and a format with no rule is a data error. A
+rule for a format also covers the formats that share its id, an extension or a media type, so `Json`,
+`SonicJson` and `Json5` always use the same one, and a `.json` file reads back whichever of them
+wrote it.
 Needs the `serde` feature, which every format feature turns on.
 
 ```rust

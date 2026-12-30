@@ -37,15 +37,23 @@ impl Target {
         self.binary
     }
 
-    /// Whether the running format is the one named by `id` and `media_types`: it has the same id,
-    /// or the same first media type, as two parsers of one format do.
-    fn is(self, id: FormatId, media_types: &[&str]) -> bool {
+    /// Whether the running format is the one at `index` of set `S`, or shares a name with it: its
+    /// id, an extension or a media type.
+    ///
+    /// A shared name is one that a [`FormatSet`] may write with one of the two and read with the
+    /// other, so both must convert a value by the same rule.
+    fn shares_name<S: FormatSet>(self, index: usize) -> bool {
         self.running.is_some_and(|format| {
-            format.id == id
-                || format
-                    .media_type
-                    .zip(media_types.first())
-                    .is_some_and(|(running, named)| media_type_matches(running, named))
+            S::id(index) == Some(format.id)
+                || S::extensions(index)
+                    .iter()
+                    .any(|extension| format.extensions.contains(extension))
+                || S::media_types(index).iter().any(|named| {
+                    format
+                        .media_types
+                        .iter()
+                        .any(|running| media_type_matches(running, named))
+                })
         })
     }
 }
@@ -53,10 +61,13 @@ impl Target {
 /// Which formats a [`Wire`](super::Wire) impl is for.
 ///
 /// [`Any`], [`Text`] and [`Binary`] are rules, and so is every [`FormatSet`]: a single format, or a
-/// tuple of up to six. A format in a set applies to every format with its id or its first media
-/// type, so `Json` covers `SonicJson` too, but not `Json5`, whose own type is `application/json5`.
+/// tuple of up to six. A format in a set applies to every format that shares its id, an extension or
+/// a media type with it. `Json`, `SonicJson` and `Json5` all claim `.json`, so a rule for one covers
+/// all three: a set may write a `.json` file with `Json` and read it with `Json5`, and the two must
+/// agree on the form.
 ///
-/// A type of your own can be a rule as well:
+/// A type of your own can be a rule as well. Give formats that share a name the same answer, or a
+/// value written by one may not be readable by the other:
 ///
 /// ```
 /// use upwell_format::wire::{Rule, Target};
@@ -107,6 +118,6 @@ impl Rule for Binary {
 
 impl<S: FormatSet> Rule for S {
     fn applies(target: Target) -> bool {
-        (0..S::LEN).any(|index| S::id(index).is_some_and(|id| target.is(id, S::media_types(index))))
+        (0..S::LEN).any(|index| target.shares_name::<S>(index))
     }
 }

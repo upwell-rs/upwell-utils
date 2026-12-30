@@ -12,8 +12,8 @@ thread_local! {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Running {
     pub(super) id: FormatId,
-    /// The first of the format's media types, its own one.
-    pub(super) media_type: Option<&'static str>,
+    pub(super) extensions: &'static [&'static str],
+    pub(super) media_types: &'static [&'static str],
     pub(super) binary: bool,
 }
 
@@ -27,7 +27,8 @@ impl Running {
     pub(crate) fn enter<F: Format>() -> Restore {
         Restore(RUNNING.replace(Some(Self {
             id: F::ID,
-            media_type: F::MEDIA_TYPES.first().copied(),
+            extensions: F::EXTENSIONS,
+            media_types: F::MEDIA_TYPES,
             binary: F::BINARY,
         })))
     }
@@ -50,7 +51,8 @@ impl Drop for Restore {
 /// format that calls another one, as [`Pretty`](crate::Pretty) does, need not: the innermost
 /// format counts.
 ///
-/// It reaches only the thread it is called on.
+/// It reaches only the thread `call` runs on, and only until `call` returns. Work that `call` hands
+/// to another thread or leaves for later needs a `within` of its own.
 ///
 /// ```
 /// # #[cfg(all(feature = "edit", feature = "yaml"))]

@@ -145,6 +145,79 @@ fn a_value_the_type_refuses_is_a_data_error_that_does_not_show_it() {
     assert!(std::error::Error::source(&error).is_some_and(|e| e.to_string().contains("not a tag")));
 }
 
+/// `.json` is written by the strict parser and read by the lenient one, so both must use one rule.
+#[cfg(all(feature = "json", feature = "json5"))]
+mod json_handoff {
+    use crate::wire::{Any, Wire};
+    use crate::{DecodeSet, EncodeSet, FormatSet, Json, Json5, Key};
+
+    /// A bool under rule `R`, text under `Any`.
+    macro_rules! switch {
+        ($name:ident, $rule:ty) => {
+            #[derive(Debug, PartialEq)]
+            struct $name(bool);
+
+            impl Wire<$rule> for $name {
+                type As = bool;
+                type Error = std::convert::Infallible;
+
+                fn to_wire(&self) -> bool {
+                    self.0
+                }
+
+                fn from_wire(on: bool) -> Result<Self, Self::Error> {
+                    Ok(Self(on))
+                }
+            }
+
+            impl Wire for $name {
+                type As = String;
+                type Error = std::str::ParseBoolError;
+
+                fn to_wire(&self) -> String {
+                    self.0.to_string()
+                }
+
+                fn from_wire(text: String) -> Result<Self, Self::Error> {
+                    text.parse().map(Self)
+                }
+            }
+
+            crate::wire!($name: $rule, Any);
+        };
+    }
+
+    switch!(ByJson, Json);
+    switch!(ByJson5, Json5);
+
+    fn hands_off<T>(value: &T)
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        type Set = (Json, Json5);
+
+        for key in [Key::Extension("json"), Key::MediaType("application/json")] {
+            let writer = Set::find_writer(key).expect("a format writes JSON");
+            let reader = Set::find_reader(key).expect("a format reads JSON");
+            let bytes = <Set as EncodeSet<T>>::encode(writer, value).expect("the value encodes");
+            let read = <Set as DecodeSet<T>>::decode(reader, &bytes).expect("it reads back");
+
+            assert_ne!(writer, reader);
+            assert_eq!(&read, value);
+        }
+    }
+
+    #[test]
+    fn a_json_rule_survives_the_json5_reader() {
+        hands_off(&ByJson(true));
+    }
+
+    #[test]
+    fn a_json5_rule_survives_the_strict_writer() {
+        hands_off(&ByJson5(true));
+    }
+}
+
 /// A generic type, whose parameter converts by its own rules.
 #[derive(Debug, PartialEq)]
 struct Page<T>(Vec<T>, u32);

@@ -46,6 +46,11 @@ impl Edits {
 
     /// Records setting the node at `path` to `value`, written as a [`Value`] now.
     ///
+    /// The format the edits are applied to is not known yet, so a type with
+    /// [`Wire`](crate::wire::Wire) rules for a named format takes its form for that format only
+    /// when this is called inside [`within`](crate::wire::within). Such edits are for that format:
+    /// record them again from the original values to apply them to another.
+    ///
     /// # Errors
     ///
     /// Returns [`to_value`](super::to_value)'s error, its path prefixed with `path`, when

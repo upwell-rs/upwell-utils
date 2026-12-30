@@ -19,12 +19,28 @@ impl Format for NamedToo {
     const MEDIA_TYPES: &'static [&'static str] = &["application/named"];
 }
 
-/// Reads [`Named`]'s second media type, which is not its own.
+/// Shares only [`Named`]'s second media type.
 struct Reader;
 
 impl Format for Reader {
     const ID: FormatId = FormatId::new("reader");
     const MEDIA_TYPES: &'static [&'static str] = &["text/shared"];
+}
+
+/// A format with an extension only.
+struct Conf;
+
+impl Format for Conf {
+    const ID: FormatId = FormatId::new("conf");
+    const EXTENSIONS: &'static [&'static str] = &["conf"];
+}
+
+/// Another reader of [`Conf`]'s files.
+struct ConfToo;
+
+impl Format for ConfToo {
+    const ID: FormatId = FormatId::new("conf-too");
+    const EXTENSIONS: &'static [&'static str] = &["cfg", "conf"];
 }
 
 /// A binary format with no media type.
@@ -57,12 +73,15 @@ fn text_and_binary_follow_serde_when_no_format_runs() {
 }
 
 #[test]
-fn a_format_rule_applies_by_id_or_own_media_type() {
+fn a_format_rule_applies_to_formats_that_share_a_name() {
     assert!(applies::<Named, Named>());
     assert!(applies::<Raw, Raw>());
     assert!(applies::<Named, NamedToo>());
     assert!(applies::<NamedToo, Named>());
-    assert!(!applies::<Reader, Named>());
+    assert!(applies::<Reader, Named>());
+    assert!(applies::<Conf, ConfToo>());
+    assert!(!applies::<Reader, NamedToo>());
+    assert!(!applies::<Conf, Named>());
     assert!(!applies::<Named, Raw>());
     assert!(!Named::applies(Target::current(true)));
 }
@@ -71,7 +90,7 @@ fn a_format_rule_applies_by_id_or_own_media_type() {
 fn a_set_rule_applies_to_each_member() {
     assert!(applies::<(Reader, Raw), Raw>());
     assert!(applies::<Cons<Reader, Cons<Named, Nil>>, NamedToo>());
-    assert!(!applies::<(Reader, Raw), Named>());
+    assert!(!applies::<(Conf, Raw), Named>());
     assert!(!applies::<Nil, Named>());
 }
 
@@ -97,8 +116,9 @@ fn a_panic_ends_the_running_format() {
 
 #[cfg(all(feature = "json", feature = "sonic-rs", feature = "json5"))]
 #[test]
-fn a_json_rule_covers_both_json_parsers_but_not_json5() {
+fn a_json_rule_covers_every_format_that_claims_json() {
     assert!(applies::<crate::Json, crate::SonicJson>());
     assert!(applies::<crate::SonicJson, crate::Json>());
-    assert!(!applies::<crate::Json, crate::Json5>());
+    assert!(applies::<crate::Json, crate::Json5>());
+    assert!(applies::<crate::Json5, crate::SonicJson>());
 }
