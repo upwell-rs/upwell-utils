@@ -29,6 +29,10 @@ pub trait Format: 'static {
     /// only for the first of its [media types](Self::MEDIA_TYPES), so it never answers a request
     /// for a stricter type it merely reads.
     const LENIENT: bool = false;
+
+    /// Whether the format is binary rather than text a person can read. The `wire` module's
+    /// `Text` and `Binary` rules go by it. Defaults to `false`.
+    const BINARY: bool = false;
 }
 
 /// Encodes a `T` into bytes in this format.

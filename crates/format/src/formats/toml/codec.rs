@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::formats::support::{data_at, data_from, syntax_at, utf8};
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// TOML: `.toml`, `application/toml`.
@@ -29,6 +30,8 @@ impl Format for Toml {
 
 impl<T: Serialize + ?Sized> Encode<T> for Toml {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         toml::to_string(value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -37,6 +40,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Toml {
 
 impl<T: DeserializeOwned> Decode<T> for Toml {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         let text = utf8(Self::ID, bytes)?;
 
         toml::from_str(text).map_err(|e| match toml::from_str::<toml::Table>(text) {

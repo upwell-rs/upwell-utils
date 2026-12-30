@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::formats::support::{data_at, data_from, syntax_at};
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// The UTF-8 byte order mark.
@@ -32,6 +33,8 @@ impl Format for Yaml {
 
 impl<T: Serialize + ?Sized> Encode<T> for Yaml {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_yaml_ng::to_string(value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -40,6 +43,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Yaml {
 
 impl<T: DeserializeOwned> Decode<T> for Yaml {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         Self::read(bytes).map_err(|e| {
             let location = Self::location(&e);
 

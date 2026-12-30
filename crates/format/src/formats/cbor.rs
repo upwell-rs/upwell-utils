@@ -11,6 +11,7 @@ use ciborium::de::Error as DecodeError;
 use crate::formats::support::{
     byte_location, data_at, data_from, reject_trailing, syntax_at, too_deep,
 };
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// CBOR, a compact binary format: `.cbor`, `application/cbor`.
@@ -32,10 +33,13 @@ impl Format for Cbor {
     const MEDIA_TYPES: &'static [&'static str] = &["application/cbor"];
     /// CBOR integers span `i64` and `u64`.
     const LIMITS: Limits = Limits::ANY.with_ints(IntRange::I64OrU64);
+    const BINARY: bool = true;
 }
 
 impl<T: Serialize + ?Sized> Encode<T> for Cbor {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         let mut out = Vec::new();
 
         ciborium::into_writer(value, &mut out).map_err(|e| data_from(Self::ID, e))?;
@@ -46,6 +50,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Cbor {
 
 impl<T: DeserializeOwned> Decode<T> for Cbor {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         let mut rest = bytes;
 
         let value = ciborium::from_reader(&mut rest).map_err(|e| classify(bytes, e))?;

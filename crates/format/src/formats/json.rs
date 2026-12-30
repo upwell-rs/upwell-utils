@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 use serde_json::error::Category;
 
 use crate::formats::support::{data_from, locate_line_column, syntax_at};
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// JSON: `.json`, `application/json`.
@@ -35,12 +36,16 @@ impl Format for Json {
 
 impl<T: Serialize + ?Sized> Encode<T> for Json {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_json::to_vec(value).map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for Json {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_json::from_slice(bytes).map_err(|e| match e.classify() {
             Category::Data | Category::Io => data_from(Self::ID, e),
             Category::Syntax | Category::Eof => {

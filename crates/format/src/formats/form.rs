@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::formats::support::data_from;
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// URL-encoded form data: no extension, `application/x-www-form-urlencoded`.
@@ -33,6 +34,8 @@ impl Format for Form {
 
 impl<T: Serialize + ?Sized> Encode<T> for Form {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_urlencoded::to_string(value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -41,6 +44,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Form {
 
 impl<T: DeserializeOwned> Decode<T> for Form {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_urlencoded::from_bytes(bytes).map_err(|e| data_from(Self::ID, e))
     }
 }

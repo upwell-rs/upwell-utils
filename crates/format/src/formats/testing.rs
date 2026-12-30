@@ -26,7 +26,7 @@ pub(super) struct Record {
 }
 
 /// Asserts that format `F` decodes what it encodes from `value` back to `value`.
-pub(super) fn round_trip<F, T>(value: &T)
+pub(crate) fn round_trip<F, T>(value: &T)
 where
     F: Encode<T> + Decode<T>,
     T: PartialEq + Debug,

@@ -224,6 +224,73 @@ impl EncodeWith<str, bool> for Shout {
 assert_eq!(<Shout as EncodeWith<str, bool>>::encode_with("hi", &true).expect("encodes"), b"HI");
 ```
 
+## Types with their own form
+
+A type that is written as something other than its fields implements `wire::Wire`: it names the type
+it is written as, and `wire!` gives it serde's traits from that. It then works in every format, as a
+whole body and inside lists, maps, options, structs and enums, wherever the type it is written as
+does. A hand-written `impl Encode<Money> for Json` covers the whole body only, since Rust allows
+nobody to add `Vec<Money>` to it.
+
+Rules say which formats a conversion is for: `Any`, `Text`, `Binary`, a format, or a tuple of
+formats. The first listed rule that applies is used, and a format with no rule is a data error.
+Needs the `serde` feature, which every format feature turns on.
+
+```rust
+# #[cfg(all(feature = "json", feature = "yaml"))]
+# fn main() -> Result<(), upwell_format::FormatError> {
+use std::convert::Infallible;
+
+use upwell_format::wire::{Any, Wire};
+use upwell_format::{Encode, Json, Yaml};
+
+/// `on` or `off` in YAML, a bool elsewhere.
+struct Flag(bool);
+
+impl Wire<Yaml> for Flag {
+    type As = String;
+    type Error = &'static str;
+
+    fn to_wire(&self) -> String {
+        if self.0 { "on" } else { "off" }.to_owned()
+    }
+
+    fn from_wire(text: String) -> Result<Self, Self::Error> {
+        match text.as_str() {
+            "on" => Ok(Flag(true)),
+            "off" => Ok(Flag(false)),
+            _ => Err("neither on nor off"),
+        }
+    }
+}
+
+impl Wire<Any> for Flag {
+    type As = bool;
+    type Error = Infallible;
+
+    fn to_wire(&self) -> bool {
+        self.0
+    }
+
+    fn from_wire(on: bool) -> Result<Self, Infallible> {
+        Ok(Flag(on))
+    }
+}
+
+upwell_format::wire!(Flag: Yaml, Any);
+
+assert_eq!(Json::encode(&vec![Flag(true)])?, b"[true]");
+assert_eq!(Yaml::encode(&vec![Flag(true)])?, b"- on\n");
+# Ok(())
+# }
+# #[cfg(not(all(feature = "json", feature = "yaml")))]
+# fn main() {}
+```
+
+`Text` and `Binary` go by `Format::BINARY`, which `Postcard`, `Cbor` and `MessagePack` set. A format
+of your own that drives a serde library itself sets it when it is binary, and wraps its calls in
+`wire::within`, so the rules know which format is running.
+
 ## Features gate dependencies, not concepts
 
 A feature gates a dependency, not a concept. Names such as extensions and media types are never

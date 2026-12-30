@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::formats::support::{data_from, syntax_at, too_deep};
+use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON5: `.json5` and `.json`, `application/json5` and `application/json`.
@@ -34,6 +35,8 @@ impl Format for Json5 {
 
 impl<T: Serialize + ?Sized> Encode<T> for Json5 {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         json5::to_string(&value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -42,6 +45,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Json5 {
 
 impl<T: DeserializeOwned> Decode<T> for Json5 {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         let text = std::str::from_utf8(bytes)
             .map_err(|e| syntax_at(Self::ID, Some(json5_location(&bytes[..e.valid_up_to()])), e))?;
 
