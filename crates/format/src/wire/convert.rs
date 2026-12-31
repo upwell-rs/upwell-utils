@@ -43,7 +43,8 @@ pub trait Wire<R: Rule = Any>: Sized {
     /// [`Infallible`](std::convert::Infallible) when every one is.
     ///
     /// The message ends up in the source of the [`FormatError`](crate::FormatError), so leave the
-    /// value out of it when it may be secret. `Postcard` drops it: its errors carry no message.
+    /// value out of it when it may be secret. `Postcard` and the `edit` feature's `to_value`
+    /// drop it: their errors carry no message.
     type Error: fmt::Display;
 
     /// The value to write in place of `self`.

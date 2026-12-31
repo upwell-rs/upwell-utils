@@ -67,7 +67,7 @@
 //! as `Yaml`, or a [`FormatSet`](crate::FormatSet) such as `(Yaml, Toml)`. `wire!` tries the rules
 //! in the order they are listed and uses the first that applies, so list the narrow ones first:
 //! `wire!(Flag: Yaml, Any)`. When none applies, encoding and decoding fail with a data error whose
-//! source names the type and the format, except in `Postcard`, whose errors carry no message.
+//! source names the type and the format. `Postcard`, `to_value` and `Edits::set` drop that message.
 //!
 //! What a format cannot read of any type, it cannot read of these either: `Postcard` has no
 //! flattened fields and no tagged or untagged enums, and `Xml` reads no text inside them.
@@ -81,8 +81,9 @@
 //! Outside such a call, as when `serde_json::to_string` is called directly, no format is known.
 //! [`Text`] and [`Binary`] then go by `is_human_readable`, and a rule that names a format never
 //! applies. The same holds for the `edit` feature's `to_value` and `Edits::set`, which write a
-//! value before its format is known. [`within`] names the format for such a call, and for a format
-//! that drives a serde library itself.
+//! value before its format is known: a type with rules for named formats only fails there, and the
+//! error does not say that a rule is missing. [`within`] names the format for such a call, and for
+//! a format that drives a serde library itself.
 //!
 //! A serde library called directly while a format runs, as by a field that holds JSON text inside a
 //! CBOR document, gets the rules of that outer format. Wrap such a call in `within`, or go through

@@ -236,6 +236,26 @@ mod json_handoff {
     }
 }
 
+/// A serde library called directly names no format, so serde's own answer decides.
+#[cfg(all(feature = "json", feature = "postcard"))]
+#[test]
+fn text_and_binary_follow_serde_outside_a_format() {
+    let text = serde_json::to_string(&money(5)).expect("the money is written");
+    let binary = postcard::to_allocvec(&money(5)).expect("the money is written");
+    let pair = postcard::to_allocvec(&(5_i64, "SEK")).expect("the pair is written");
+
+    assert_eq!(text, r#""5 SEK""#);
+    assert_eq!(binary, pair);
+    assert_eq!(
+        serde_json::from_str::<Money>(&text).expect("the text reads back"),
+        money(5)
+    );
+    assert_eq!(
+        postcard::from_bytes::<Money>(&binary).expect("the pair reads back"),
+        money(5)
+    );
+}
+
 /// A generic type, whose parameter converts by its own rules.
 #[derive(Debug, PartialEq)]
 struct Page<T>(Vec<T>, u32);
