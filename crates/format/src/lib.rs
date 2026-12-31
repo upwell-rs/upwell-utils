@@ -12,6 +12,8 @@ mod key;
 mod limits;
 mod negotiate;
 mod set;
+#[cfg(feature = "serde")]
+pub mod wire;
 
 pub use enabled::Enabled;
 pub use encode_with::{EncodeWith, EncodeWithSet};

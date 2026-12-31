@@ -19,7 +19,7 @@ pub(crate) fn out_of_range<S: FormatSet + ?Sized>() -> FormatError {
 }
 
 /// Whether the format at `index` in set `S` claims `key`.
-fn claims<S: FormatSet + ?Sized>(index: usize, key: Key<'_>) -> bool {
+pub(crate) fn claims<S: FormatSet + ?Sized>(index: usize, key: Key<'_>) -> bool {
     S::id(index)
         .is_some_and(|id| key.claimed_by(id.as_str(), S::extensions(index), S::media_types(index)))
 }

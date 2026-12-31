@@ -37,7 +37,7 @@ use crate::Yaml;
     feature = "ron",
     feature = "sonic-rs"
 ))]
-use crate::formats::support::data_from;
+use crate::formats::support::{Running, data_from};
 use crate::{Decode, Format, FormatError, FormatId, Limits};
 
 #[cfg(test)]
@@ -63,6 +63,7 @@ impl<F: Format> Format for Pretty<F> {
     const MEDIA_TYPES: &'static [&'static str] = F::MEDIA_TYPES;
     const LIMITS: Limits = F::LIMITS;
     const LENIENT: bool = F::LENIENT;
+    const BINARY: bool = F::BINARY;
 }
 
 impl<F> Clone for Pretty<F> {
@@ -106,6 +107,8 @@ impl<T, F: Decode<T>> Decode<T> for Pretty<F> {
 #[cfg(feature = "json")]
 impl<T: Serialize + ?Sized> Encode<T> for Pretty<Json> {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         serde_json::to_vec_pretty(value).map_err(|e| data_from(Self::ID, e))
     }
 }
@@ -113,6 +116,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Pretty<Json> {
 #[cfg(feature = "sonic-rs")]
 impl<T: Serialize + ?Sized> Encode<T> for Pretty<SonicJson> {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         sonic_rs::to_vec_pretty(value).map_err(|e| data_from(Self::ID, e))
     }
 }
@@ -120,6 +125,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Pretty<SonicJson> {
 #[cfg(feature = "ron")]
 impl<T: Serialize + ?Sized> Encode<T> for Pretty<Ron> {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -129,6 +136,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Pretty<Ron> {
 #[cfg(feature = "toml")]
 impl<T: Serialize + ?Sized> Encode<T> for Pretty<Toml> {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         toml::to_string_pretty(value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))

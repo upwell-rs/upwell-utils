@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sonic_rs::error::Category;
 
-use crate::formats::support::{data_from, locate_line_column, syntax_at};
+use crate::formats::support::{Running, data_from, locate_line_column, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// JSON through `sonic-rs`: `.json`, `application/json`.
@@ -28,12 +28,16 @@ impl Format for SonicJson {
 
 impl<T: Serialize + ?Sized> Encode<T> for SonicJson {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         sonic_rs::to_vec(value).map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for SonicJson {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         sonic_rs::from_slice(bytes).map_err(|e| decode_error(bytes, e))
     }
 }

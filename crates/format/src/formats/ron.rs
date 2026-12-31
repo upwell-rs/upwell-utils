@@ -7,7 +7,7 @@ use ron::error::SpannedError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_at, data_from, syntax_at, utf8};
+use crate::formats::support::{Running, data_at, data_from, syntax_at, utf8};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// RON: `.ron`, with no media type.
@@ -34,6 +34,8 @@ impl Ron {
 
 impl<T: Serialize + ?Sized> Encode<T> for Ron {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         ron::to_string(value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -42,6 +44,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Ron {
 
 impl<T: DeserializeOwned> Decode<T> for Ron {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         let text = utf8(Self::ID, bytes)?;
 
         ron::from_str(text).map_err(|e| {

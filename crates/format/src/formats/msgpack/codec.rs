@@ -4,7 +4,9 @@ use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{byte_location, data_from, reject_trailing, syntax_at, too_deep};
+use crate::formats::support::{
+    Running, byte_location, data_from, reject_trailing, syntax_at, too_deep,
+};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// MessagePack, a compact binary format: `.msgpack` and the `application/msgpack`,
@@ -31,16 +33,21 @@ impl Format for MessagePack {
     ];
     /// MessagePack integers span `i64` and `u64`.
     const LIMITS: Limits = Limits::ANY.with_ints(IntRange::I64OrU64);
+    const BINARY: bool = true;
 }
 
 impl<T: Serialize + ?Sized> Encode<T> for MessagePack {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         rmp_serde::to_vec_named(value).map_err(|e| data_from(Self::ID, e))
     }
 }
 
 impl<T: DeserializeOwned> Decode<T> for MessagePack {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         if let Some(offset) = super::depth::too_deep(bytes) {
             return Err(too_deep(Self::ID, byte_location(offset)));
         }

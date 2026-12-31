@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 
 use quick_xml::DeError;
 
-use crate::formats::support::{data_from, syntax_at, too_deep};
+use crate::formats::support::{Running, data_from, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// XML: `.xml`, `application/xml` and `text/xml`.
@@ -45,6 +45,8 @@ const ROOT: &str = "root";
 
 impl<T: Serialize + ?Sized> Encode<T> for Xml {
     fn encode(value: &T) -> Result<Vec<u8>, FormatError> {
+        let _running = Running::enter::<Self>();
+
         quick_xml::se::to_string_with_root(ROOT, value)
             .map(String::into_bytes)
             .map_err(|e| data_from(Self::ID, e))
@@ -53,6 +55,8 @@ impl<T: Serialize + ?Sized> Encode<T> for Xml {
 
 impl<T: DeserializeOwned> Decode<T> for Xml {
     fn decode(bytes: &[u8]) -> Result<T, FormatError> {
+        let _running = Running::enter::<Self>();
+
         quick_xml::de::from_reader(bytes).map_err(classify)
     }
 }
