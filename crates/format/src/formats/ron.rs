@@ -7,8 +7,7 @@ use ron::error::SpannedError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_at, data_from, syntax_at, utf8};
-use crate::wire::Running;
+use crate::formats::support::{Running, data_at, data_from, syntax_at, utf8};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// RON: `.ron`, with no media type.

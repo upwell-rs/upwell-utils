@@ -10,7 +10,8 @@
 /// ```
 /// use std::convert::Infallible;
 ///
-/// use serde::{Serialize, de::DeserializeOwned};
+/// use serde::Serialize;
+/// use serde::de::DeserializeOwned;
 /// use upwell_format::wire::Wire;
 ///
 /// struct Page<T> {
@@ -39,39 +40,39 @@ macro_rules! wire {
         $crate::wire!([$($generics)*] $type: $crate::wire::Any);
     };
     ([$($generics:tt)*] $type:ty: $($rule:ty),+ $(,)?) => {
-        impl<$($generics)*> $crate::wire::__serde::Serialize for $type {
-            fn serialize<__S: $crate::wire::__serde::Serializer>(
+        impl<$($generics)*> $crate::wire::__private::serde::Serialize for $type {
+            fn serialize<__S: $crate::wire::__private::serde::Serializer>(
                 &self,
                 serializer: __S,
             ) -> ::core::result::Result<__S::Ok, __S::Error> {
-                let target = $crate::wire::Target::current(serializer.is_human_readable());
+                let target = $crate::wire::Target::of_serializer(&serializer);
 
                 $(
                     if <$rule as $crate::wire::Rule>::applies(target) {
-                        return $crate::wire::write::<$rule, Self, __S>(self, serializer);
+                        return $crate::wire::__private::write::<$rule, Self, __S>(self, serializer);
                     }
                 )+
 
-                ::core::result::Result::Err(<__S::Error as $crate::wire::__serde::ser::Error>::custom(
-                    $crate::wire::no_rule::<Self>(target),
+                ::core::result::Result::Err(<__S::Error as $crate::wire::__private::serde::ser::Error>::custom(
+                    $crate::wire::__private::no_rule::<Self>(target),
                 ))
             }
         }
 
-        impl<'__de, $($generics)*> $crate::wire::__serde::Deserialize<'__de> for $type {
-            fn deserialize<__D: $crate::wire::__serde::Deserializer<'__de>>(
+        impl<'__de, $($generics)*> $crate::wire::__private::serde::Deserialize<'__de> for $type {
+            fn deserialize<__D: $crate::wire::__private::serde::Deserializer<'__de>>(
                 deserializer: __D,
             ) -> ::core::result::Result<Self, __D::Error> {
-                let target = $crate::wire::Target::current(deserializer.is_human_readable());
+                let target = $crate::wire::Target::of_deserializer(&deserializer);
 
                 $(
                     if <$rule as $crate::wire::Rule>::applies(target) {
-                        return $crate::wire::read::<$rule, Self, __D>(deserializer);
+                        return $crate::wire::__private::read::<$rule, Self, __D>(deserializer);
                     }
                 )+
 
-                ::core::result::Result::Err(<__D::Error as $crate::wire::__serde::de::Error>::custom(
-                    $crate::wire::no_rule::<Self>(target),
+                ::core::result::Result::Err(<__D::Error as $crate::wire::__private::serde::de::Error>::custom(
+                    $crate::wire::__private::no_rule::<Self>(target),
                 ))
             }
         }

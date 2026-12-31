@@ -3,8 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_from, syntax_at, too_deep};
-use crate::wire::Running;
+use crate::formats::support::{Running, data_from, syntax_at, too_deep};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// JSON5: `.json5` and `.json`, `application/json5` and `application/json`.

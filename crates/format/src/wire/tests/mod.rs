@@ -6,6 +6,7 @@
     reason = "each feature combination uses a different part of the fixtures"
 )]
 
+mod codecs;
 mod composes;
 mod convert;
 mod rules;

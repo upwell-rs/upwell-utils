@@ -66,7 +66,8 @@
 //! A [`Rule`] says which formats a conversion is for: [`Any`], [`Text`], [`Binary`], a format such
 //! as `Yaml`, or a [`FormatSet`](crate::FormatSet) such as `(Yaml, Toml)`. `wire!` tries the rules
 //! in the order they are listed and uses the first that applies, so list the narrow ones first:
-//! `wire!(Flag: Yaml, Any)`. When none applies, encoding and decoding fail with a data error.
+//! `wire!(Flag: Yaml, Any)`. When none applies, encoding and decoding fail with a data error whose
+//! source names the type and the format, except in `Postcard`, whose errors carry no message.
 //!
 //! What a format cannot read of any type, it cannot read of these either: `Postcard` has no
 //! flattened fields and no tagged or untagged enums, and `Xml` reads no text inside them.
@@ -82,6 +83,32 @@
 //! applies. The same holds for the `edit` feature's `to_value` and `Edits::set`, which write a
 //! value before its format is known. [`within`] names the format for such a call, and for a format
 //! that drives a serde library itself.
+//!
+//! A serde library called directly while a format runs, as by a field that holds JSON text inside a
+//! CBOR document, gets the rules of that outer format. Wrap such a call in `within`, or go through
+//! `Json::encode` and `Json::decode`, so that the text can be read on its own.
+//!
+//! # Without the macro
+//!
+//! `wire!` only picks a rule and converts. An impl written by hand asks the same questions through
+//! [`Target`] and [`Rule`]:
+//!
+//! ```
+//! use serde::{Serialize, Serializer};
+//! use upwell_format::wire::{Binary, Rule, Target};
+//!
+//! struct Id(u32);
+//!
+//! impl Serialize for Id {
+//!     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+//!         if Binary::applies(Target::of_serializer(&serializer)) {
+//!             serializer.serialize_u32(self.0)
+//!         } else {
+//!             serializer.collect_str(&format_args!("id-{}", self.0))
+//!         }
+//!     }
+//! }
+//! ```
 
 mod convert;
 mod macros;
@@ -91,10 +118,14 @@ mod running;
 mod tests;
 
 pub use convert::Wire;
-#[doc(hidden)]
-pub use convert::{no_rule, read, write};
 pub use rule::{Any, Binary, Rule, Target, Text};
 pub(crate) use running::Running;
 pub use running::within;
+
+/// What the code [`wire!`](crate::wire!) writes needs. Not public API.
 #[doc(hidden)]
-pub use serde as __serde;
+pub mod __private {
+    pub use serde;
+
+    pub use super::convert::{no_rule, read, write};
+}

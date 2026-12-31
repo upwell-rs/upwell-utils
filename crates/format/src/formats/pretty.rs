@@ -37,14 +37,7 @@ use crate::Yaml;
     feature = "ron",
     feature = "sonic-rs"
 ))]
-use crate::formats::support::data_from;
-#[cfg(any(
-    feature = "json",
-    feature = "toml",
-    feature = "ron",
-    feature = "sonic-rs"
-))]
-use crate::wire::Running;
+use crate::formats::support::{Running, data_from};
 use crate::{Decode, Format, FormatError, FormatId, Limits};
 
 #[cfg(test)]

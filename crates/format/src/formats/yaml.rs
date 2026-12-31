@@ -3,8 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{data_at, data_from, syntax_at};
-use crate::wire::Running;
+use crate::formats::support::{Running, data_at, data_from, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits, Location};
 
 /// The UTF-8 byte order mark.

@@ -43,10 +43,13 @@ pub trait Wire<R: Rule = Any>: Sized {
     /// [`Infallible`](std::convert::Infallible) when every one is.
     ///
     /// The message ends up in the source of the [`FormatError`](crate::FormatError), so leave the
-    /// value out of it when it may be secret.
+    /// value out of it when it may be secret. `Postcard` drops it: its errors carry no message.
     type Error: fmt::Display;
 
     /// The value to write in place of `self`.
+    ///
+    /// It is owned, so that one type is both written and read and the two cannot drift apart. The
+    /// cost is a copy of what `self` owns on every write.
     fn to_wire(&self) -> Self::As;
 
     /// Turns a value that was read back into this type.
@@ -57,14 +60,12 @@ pub trait Wire<R: Rule = Any>: Sized {
     fn from_wire(wire: Self::As) -> Result<Self, Self::Error>;
 }
 
-/// Writes `value` by rule `R`.
-#[doc(hidden)]
+/// Writes `value` by rule `R`, for [`wire!`](crate::wire!).
 pub fn write<R: Rule, T: Wire<R>, S: Serializer>(value: &T, to: S) -> Result<S::Ok, S::Error> {
     value.to_wire().serialize(to)
 }
 
-/// Reads a `T` by rule `R`.
-#[doc(hidden)]
+/// Reads a `T` by rule `R`, for [`wire!`](crate::wire!).
 pub fn read<'de, R: Rule, T: Wire<R>, D: Deserializer<'de>>(from: D) -> Result<T, D::Error> {
     let wire = <T::As as serde::Deserialize>::deserialize(from)?;
 
@@ -72,7 +73,6 @@ pub fn read<'de, R: Rule, T: Wire<R>, D: Deserializer<'de>>(from: D) -> Result<T
 }
 
 /// The message for a `T` none of whose rules apply to `target`.
-#[doc(hidden)]
 #[must_use]
 pub fn no_rule<T>(target: Target) -> String {
     let name = std::any::type_name::<T>();

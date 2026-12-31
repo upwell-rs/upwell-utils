@@ -9,9 +9,8 @@ use serde::de::DeserializeOwned;
 use ciborium::de::Error as DecodeError;
 
 use crate::formats::support::{
-    byte_location, data_at, data_from, reject_trailing, syntax_at, too_deep,
+    Running, byte_location, data_at, data_from, reject_trailing, syntax_at, too_deep,
 };
-use crate::wire::Running;
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// CBOR, a compact binary format: `.cbor`, `application/cbor`.

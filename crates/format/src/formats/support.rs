@@ -2,6 +2,8 @@
 
 use crate::{FormatError, FormatId, Location};
 
+pub(super) use crate::wire::Running;
+
 /// A syntax error in `format`, located when the parser gives a position.
 #[allow(
     dead_code,

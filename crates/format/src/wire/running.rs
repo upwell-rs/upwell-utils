@@ -54,12 +54,15 @@ impl Drop for Restore {
 /// It reaches only the thread `call` runs on, and only until `call` returns. Work that `call` hands
 /// to another thread or leaves for later needs a `within` of its own.
 ///
+/// `to_value` does not know which document the value goes into, so this says that it is YAML:
+///
 /// ```
 /// # #[cfg(all(feature = "edit", feature = "yaml"))]
 /// # fn main() -> Result<(), upwell_format::FormatError> {
-/// use upwell_format::{Yaml, edit::to_value, wire::within};
+/// use upwell_format::Yaml;
+/// use upwell_format::edit::to_value;
+/// use upwell_format::wire::within;
 ///
-/// // `to_value` does not know that the value goes into a YAML document.
 /// let value = within::<Yaml, _>(|| to_value(&true))?;
 /// # let _ = value;
 /// # Ok(())

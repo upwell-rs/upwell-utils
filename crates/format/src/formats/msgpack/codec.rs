@@ -4,8 +4,9 @@ use rmp_serde::decode::Error as DecodeError;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::formats::support::{byte_location, data_from, reject_trailing, syntax_at, too_deep};
-use crate::wire::Running;
+use crate::formats::support::{
+    Running, byte_location, data_from, reject_trailing, syntax_at, too_deep,
+};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// MessagePack, a compact binary format: `.msgpack` and the `application/msgpack`,

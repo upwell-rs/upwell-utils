@@ -28,23 +28,27 @@ fn order() -> Order {
     }
 }
 
+/// A record with one converted field.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Price {
     price: Money,
 }
 
+/// A record that flattens [`Price`] into itself.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Flat {
     #[serde(flatten)]
     inner: Price,
 }
 
+/// An internally tagged enum with a converted field.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 enum Tagged {
     Sale { price: Money },
 }
 
+/// An untagged enum with a converted field.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum Untagged {

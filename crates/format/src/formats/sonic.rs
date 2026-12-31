@@ -4,8 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sonic_rs::error::Category;
 
-use crate::formats::support::{data_from, locate_line_column, syntax_at};
-use crate::wire::Running;
+use crate::formats::support::{Running, data_from, locate_line_column, syntax_at};
 use crate::{Decode, Encode, Format, FormatError, FormatId, IntRange, Limits};
 
 /// JSON through `sonic-rs`: `.json`, `application/json`.

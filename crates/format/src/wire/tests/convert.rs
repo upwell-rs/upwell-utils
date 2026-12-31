@@ -25,6 +25,8 @@ fn text_and_binary_formats_write_their_own_form() {
 
 #[cfg(all(feature = "json", feature = "yaml"))]
 mod format_rules {
+    //! Types with a rule for one named format.
+
     use std::convert::Infallible;
 
     use crate::formats::testing::round_trip;
@@ -113,24 +115,39 @@ mod format_rules {
             source.contains("YamlOnly") && source.contains("`json`"),
             "{source}"
         );
+        assert!(Yaml::encode(&YamlOnly).is_ok());
+    }
 
+    #[test]
+    fn reading_a_format_without_a_rule_is_a_data_error() {
         let error = <Json as Decode<YamlOnly>>::decode(b"null").expect_err("JSON has no rule");
 
         assert_eq!(error.kind(), FormatErrorKind::Data);
-        assert!(Yaml::encode(&YamlOnly).is_ok());
     }
 
     #[cfg(feature = "edit")]
     #[test]
     fn an_edit_uses_the_rule_of_the_format_it_is_made_within() {
-        use crate::edit::{Value, to_value};
+        use crate::edit::Edits;
         use crate::wire::within;
 
-        let plain = to_value(&Flag(true)).expect("the flag is a value");
-        let yaml = within::<Yaml, _>(|| to_value(&Flag(true))).expect("the flag is a value");
+        let mut plain = Edits::new();
+        let mut yaml = Edits::new();
 
-        assert_eq!(plain, Value::Bool(true));
-        assert_eq!(yaml, Value::Str("on".to_owned()));
+        plain
+            .set(&["flag"], &Flag(true))
+            .expect("the flag is recorded");
+        within::<Yaml, _>(|| yaml.set(&["flag"], &Flag(true)).map(|_| ()))
+            .expect("the flag is recorded");
+
+        assert_eq!(
+            plain.apply::<Yaml>("flag: x\n").expect("the edit applies"),
+            "flag: true\n"
+        );
+        assert_eq!(
+            yaml.apply::<Yaml>("flag: x\n").expect("the edit applies"),
+            "flag: on\n"
+        );
     }
 }
 
@@ -154,6 +171,7 @@ mod json_handoff {
     /// A bool under rule `R`, text under `Any`.
     macro_rules! switch {
         ($name:ident, $rule:ty) => {
+            /// A switch whose first rule is the one the macro was given.
             #[derive(Debug, PartialEq)]
             struct $name(bool);
 
